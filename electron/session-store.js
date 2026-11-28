@@ -98,11 +98,8 @@ function resolveStemsAudio(sections, resolve) {
  * @param {ReturnType<typeof import("./media-files").createMediaFiles>} options.mediaFiles
  * @param {ReturnType<typeof import("./project-files").createProjectFiles>} options.projectFiles
  * @param {() => number} [options.now]
- * @param {() => boolean} [options.alone] Whether this is the only EarBee using
- *   the folder (a packaged one holds the lock: main.js); then any stems file
- *   nothing names goes at once.
  */
-function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, alone = () => false }) {
+function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }) {
   const file = path.join(folder, "session.json");
   // Each window's stems file (its name) and where each stem is in it.
   /** @type {Map<number, { file: string, blobs: Record<string, { offset: number, size: number }> }>} */
@@ -112,8 +109,14 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
   const writing = new Map();
   // The stems files this EarBee made: only those go as soon as nothing
   // names them. (Another EarBee using this folder, `npm start` beside the
-  // installed one, may still be using its own.)
+  // installed one, may still be using its own, or still writing one: even
+  // a packaged EarBee, which holds the lock, isn't the only one.)
   const made = new Set();
+  // The stems file the session.json this EarBee wrote last names (null:
+  // none; undefined: not known yet, read once). A write needn't read the
+  // file back to know whether an older copy is left unnamed.
+  /** @type {string | null | undefined} */
+  let named;
   // The window whose session session.json is (the last write that landed),
   // and the windows whose changes were thrown away (Don't save): nothing
   // more of theirs is kept, not even a write already on its way.
@@ -149,6 +152,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
       fs.writeFileSync(temporary, text);
       fs.renameSync(temporary, file);
       onDisk = owner;
+      named = data.stems?.file ?? null;
       return Promise.resolve();
     }
     const step = queue.then(async () => {
@@ -162,6 +166,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
         if (number === latest && !discarded.has(owner)) {
           fs.renameSync(temporary, file);
           onDisk = owner;
+          named = data.stems?.file ?? null;
         }
       } finally {
         await fs.promises.rm(temporary, { force: true });
@@ -172,9 +177,11 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
   }
 
   // Stems files nobody uses any more: not in session.json, not a window's,
-  // not being written. Those this EarBee made go at once, and so does any
-  // other when it's the only EarBee (an earlier run's); otherwise another
-  // EarBee's, maybe still in use, once it's a day old.
+  // not being written. Those this EarBee made go at once; any other (an
+  // earlier run's, or another EarBee's, maybe still in use: one being
+  // written is touched with each stem) once it's a day old. session.json
+  // is read here, not taken from `named`: another EarBee may have written
+  // it since.
   function tidy() {
     const kept = new Set([read()?.stems?.file, ...[...stemsOf.values()].map((stems) => stems.file)]);
     for (const { file: name } of writing.values()) kept.add(`${name}.tmp`);
@@ -188,8 +195,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
       if (!name.startsWith(STEMS_PREFIX) || kept.has(name)) continue;
       const full = path.join(folder, name);
       try {
-        if (alone() || made.has(name.replace(/\.tmp$/, "")) || now() - fs.statSync(full).mtimeMs > OTHERS_KEPT_MS)
-          fs.rmSync(full);
+        if (made.has(name.replace(/\.tmp$/, "")) || now() - fs.statSync(full).mtimeMs > OTHERS_KEPT_MS) fs.rmSync(full);
       } catch {
         // gone already
       }
@@ -239,7 +245,8 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
       const stems = stemsMarker === FROM_FILE ? (stemsOf.get(sender.id) ?? null) : null;
       // Stems said to be in a file there isn't: none (they'll be written again).
       const kept = stemsMarker === FROM_FILE && !stems ? resolveStemsAudio(sections, () => null) : sections;
-      const before = read()?.stems?.file ?? null;
+      if (named === undefined) named = read()?.stems?.file ?? null;
+      const before = named;
       const written = writeFile(
         {
           format: FORMAT,
@@ -426,6 +433,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
     /** Forgets the last session (the offer's ×). */
     forget() {
       fs.rmSync(file, { force: true });
+      named = null;
       tidy();
     },
 

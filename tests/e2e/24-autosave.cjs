@@ -96,6 +96,24 @@ module.exports = async function (h) {
   await waitOut();
   check("autosave: a change saves itself", marksIn(work) === 2 && !(await unsaved()), await title());
   check("…quietly: no Project saved", !(await toasts()).some((t) => t.text === "Project saved"));
+  // Clicks and keys that change nothing don't put it off: it saves while
+  // they keep coming, each sooner than the wait. (Semitones, not a mark:
+  // what follows counts the marks.)
+  const semitonesIn = (file) => JSON.parse(fs.readFileSync(file, "utf8")).sections.sound.semitones;
+  await js(
+    `(() => { const knob = document.getElementById("semitoneShift"); knob.value = "1"; knob.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+  );
+  for (let i = 0; i < 8; i++) {
+    await js(
+      `document.body.dispatchEvent(new MouseEvent("click", { bubbles: true })); document.body.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }))`,
+    );
+    await sleep(400);
+  }
+  check(
+    "autosave: clicks that change nothing don't put it off",
+    semitonesIn(work) === 1 && !(await unsaved()),
+    `${semitonesIn(work)} semitones; ${await title()}`,
+  );
 
   /* ---------- Not while playing ---------- */
 

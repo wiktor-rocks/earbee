@@ -27,7 +27,7 @@ const sections = (extra = {}) => ({ marks: { version: 1, marks: [{ time: 3 }] },
 
 // A store with a stand-in for the project files: opening the project
 // answers its own sections (with stems, as URLs).
-function setup({ now = () => 1_000, alone = () => false } = {}) {
+function setup({ now = () => 1_000 } = {}) {
   const mediaFiles = createMediaFiles();
   const opened = [];
   const projectFiles = {
@@ -42,7 +42,7 @@ function setup({ now = () => 1_000, alone = () => false } = {}) {
       };
     },
   };
-  const store = createSessionStore(folder, { mediaFiles, projectFiles, now, alone });
+  const store = createSessionStore(folder, { mediaFiles, projectFiles, now });
   return { store, mediaFiles, opened };
 }
 
@@ -347,13 +347,20 @@ describe("the last session", () => {
     assert.equal(store.summary()?.unsaved, true);
   });
 
-  test("the only EarBee: an earlier run's stems file nothing names goes at once", async () => {
-    const { store } = setup({ alone: () => true });
+  test("at startup: an earlier run's stems file nothing names goes once it's a day old; another EarBee's being written stays", async () => {
+    let clock = Date.now();
+    const { store } = setup({ now: () => clock });
     fs.mkdirSync(folder, { recursive: true });
     const earlier = `stems-${"1".repeat(8)}-0000-0000-0000-${"1".repeat(12)}.bin`;
+    const writing = `stems-${"2".repeat(8)}-0000-0000-0000-${"2".repeat(12)}.bin.tmp`;
     fs.writeFileSync(path.join(folder, earlier), "an earlier run's stems");
+    fs.writeFileSync(path.join(folder, writing), "`npm start` is writing these");
     store.tidy();
-    assert.deepEqual(fs.readdirSync(folder), []);
+    assert.deepEqual(fs.readdirSync(folder).sort(), [earlier, writing].sort(), "not while they may be in use");
+    clock += 25 * 60 * 60 * 1000;
+    fs.utimesSync(path.join(folder, writing), clock / 1000, clock / 1000); // another stem, appended
+    store.tidy();
+    assert.deepEqual(fs.readdirSync(folder), [writing]);
   });
 
   test("Don't save while that window's write is still on its way: another window's session stays", async () => {

@@ -20,6 +20,7 @@
  * ===================================================================== */
 
 import { CONFIG } from "../config.js";
+import { player } from "../context.js";
 import { createEmitter } from "../core/emitter.js";
 import { appendEntry, parseLog, storedLog } from "../core/notification-log.js";
 import { getPrefs } from "./prefs.js";
@@ -118,18 +119,26 @@ let log = null;
 const loadLog = () => (log ??= parseLog(readStored(LOG_KEY), CONFIG.notifications.logMax));
 
 // Written to storage at once for an error (the page may be about to
-// crash); anything else waits a moment, so a burst is one write, never in
-// playback's way. Leaving the page writes what's waiting. What's stored is
-// at most CONFIG.notifications.storeMax characters (storedLog): a full
-// storage would keep nothing new.
+// crash); anything else waits a moment, so a burst is one write, and
+// while playing waits for a pause: storing the log (up to a megabyte of
+// text, on the page's main thread) would take its time from playback, and
+// a warning that keeps coming would do it every second. Leaving the page
+// writes what's waiting. What's stored is at most
+// CONFIG.notifications.storeMax characters (storedLog): a full storage
+// would keep nothing new.
 let storeTimer = 0;
 function save() {
   clearTimeout(storeTimer);
   storeTimer = 0;
   store(LOG_KEY, storedLog(loadLog(), CONFIG.notifications.storeMax));
 }
+function saveWhenPaused() {
+  storeTimer = 0;
+  if (player.transport?.playing) saveSoon();
+  else save();
+}
 function saveSoon() {
-  storeTimer ||= setTimeout(save, CONFIG.notifications.saveAfterMs);
+  storeTimer ||= setTimeout(saveWhenPaused, CONFIG.notifications.saveAfterMs);
 }
 window.addEventListener("pagehide", () => storeTimer && save());
 

@@ -43,6 +43,34 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-11-28: Fixes from a code review
+
+- **What:** eight problems a code review found on `dev`, fixed:
+  1. **Tune is an unsaved change.** Fine set by Tune shows the • and saves itself with autosave, and the last session keeps it. Before, closing with the window's × could lose it without asking.
+  2. **Don't save always closes the window**, even when the last session can't be updated (e.g. a file held by a virus scanner on Windows). Before, the window stayed open and each Don't save failed the same way.
+  3. **A packaged EarBee no longer deletes the stems files of an `npm start` beside it.** That included one still being written, which left the other's last session with broken stems. Stems files this EarBee didn't make go only once they're a day old, as they already did for unpackaged runs.
+  4. **A save still preparing can't write the next file into the old project.** Ctrl+S while the stems were being prepared, then a new song and Don't save, could overwrite the old project with the new song's empty marks. Nor does any save of the old project run while another file is loading.
+  5. **Autosave isn't put off by clicks and keys that change nothing.** Stepping or clicking the waveform no longer keeps restarting its wait, so a dirty project saves itself even while you keep doing that.
+  6. **A last-session write no longer reads session.json back** on the main process (which also serves the song) to know which stems file it named.
+  7. **The notification log isn't stored while playing.** A warning that keeps coming no longer writes up to a megabyte to storage every second during playback; it's stored at the next pause (errors still at once, and leaving the page still writes what waits).
+  8. **The load-profiling diagnostic reads the notification card** instead of the `#message` line that no longer exists.
+- **Why:** the owner ran `/code-review` and asked to fix all of them.
+- **How:**
+  1. `tuningEvents` ("applied") in `src/features/tuning.js`, like the beats' `beatEvents`; `features/project/index.js` checks for changes on it and `last-session.js` writes.
+  2. `guardClose`'s Don't save catches (and logs) a failing `onDiscard` before leaving.
+  3. The store's `alone` option is gone; `main.js` tidies at startup always, since that takes only day-old leftovers now.
+  4. `sessionNumber` counts from the moment a load begins (`loadMedia`, the last session's media, as `loadProject` already did). `writeNow` notes it before waiting for the sections to prepare, and gives up if it changed or a file is loading (`isLoading`, open-file.js).
+  5. `checkDirty` remembers the state it saw last and restarts the wait only when it differs; `markSaved` clears it, so a save or a new session still counts as news.
+  6. `session-store.js` keeps the stems file its last write named (`named`), read from disk once. `tidy` still reads the file, since another EarBee may have written it.
+  7. `src/ui/toast.js`: the timer stores the log only while not playing, otherwise it waits another `saveAfterMs`.
+  8. `tests/diagnostics/profile-load.cjs` reads `#notices`' notice or error.
+- **Where:** `src/features/tuning.js`, `src/features/project/index.js`, `src/features/project/last-session.js`, `electron/project-files.js`, `electron/session-store.js`, `electron/main.js`, `src/ui/toast.js`, `tests/diagnostics/profile-load.cjs`; tests in `tests/unit/close-guard.test.mjs`, `tests/unit/session-store.test.mjs`, `tests/e2e/24-autosave.cjs`, `tests/e2e/25-tuning.cjs`.
+- **Verified by:**
+  - `npm run check`; `npm run test:unit` (520 pass);
+  - `TB_TOPICS=03,16,21,23,24,25 npm test` (235 pass, smoke 39).
+  - New checks: Don't save closes when the last session can't be told; an earlier run's stems file goes once a day old, while another EarBee's being written stays; clicks that change nothing don't put autosave off; Fine set by Tune is an unsaved change. The last one fails without its fix.
+  - Not covered by a test: 4 (a race), 7 (the log during playback), and 8 (the diagnostic needs its media).
+
 ## 2026-11-28: Tuning's A is a knob
 
 - **What:** the A that Tune tunes to is now a knob, "Tune to", under Semitones, with Tune beside it, like Fine. It works like the other knobs: drag, the wheel, the arrow keys, Shift for fine. Its value ("A = 440 Hz") is typed the same way as theirs: double-click, a number, Enter (Escape leaves it). It's still kept to 400–480 Hz, in steps of 0.1 Hz, and remembered between runs. Typing an A no longer tunes by itself; Tune (or `T`) does.

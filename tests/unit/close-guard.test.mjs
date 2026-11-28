@@ -17,6 +17,7 @@ function setUp({
   choice = "discard",
   autosave = false,
   name = "Song.ebee",
+  discardFails = false,
 } = {}) {
   const contents = Object.assign(new EventEmitter(), {
     id: 7,
@@ -50,7 +51,10 @@ function setUp({
     state,
     busy: () => status.running,
     autosave: () => autosave,
-    onDiscard: (sender) => discarded.push(sender.id),
+    onDiscard: (sender) => {
+      discarded.push(sender.id);
+      if (discardFails) throw new Error("EPERM: the file is held");
+    },
   });
   // close(), then the dialogs' answers.
   const close = async () => {
@@ -141,6 +145,19 @@ test("Don't save: the last session is told, then it closes", async () => {
   await close();
   assert.equal(win.closed, true);
   assert.deepEqual(discarded, [7]);
+});
+
+test("Don't save, and the last session can't be told: it closes all the same", async () => {
+  const { win, close, discarded } = setUp({ dirty: true, choice: "discard", discardFails: true });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await close();
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(discarded, [7]);
+  assert.equal(win.closed, true);
 });
 
 test("a project saving itself that can't be saved: then it asks, and Don't save closes", async () => {

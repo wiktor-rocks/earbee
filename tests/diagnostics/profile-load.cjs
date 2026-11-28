@@ -377,7 +377,9 @@ app.whenReady().then(async () => {
       if (timings) result.steps = JSON.parse(timings);
       result.messageShown = crashed
         ? null
-        : await js(`document.getElementById("message").textContent`).catch(() => null);
+        : await js(
+            `document.querySelector("#notices .toast-error .toast-text, #notices .toast-notice .toast-text")?.textContent ?? ""`,
+          ).catch(() => null);
 
       if (outcome === "loaded") {
         // Does it play? Press Play and check the time moves.

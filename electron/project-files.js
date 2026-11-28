@@ -365,7 +365,13 @@ function guardClose(win, { ipcMain, dialogs, state, busy = () => null, autosave 
     if (choice === "save") contents.send("project:save-then-close");
     else if (choice === "discard") {
       state.delete(id);
-      onDiscard(contents);
+      // The window closes whatever happens to the last session (a file
+      // held by a virus scanner): Don't save always leaves.
+      try {
+        onDiscard(contents);
+      } catch (error) {
+        console.warn("Couldn't forget the last session's changes:", error);
+      }
       leave();
     }
   }

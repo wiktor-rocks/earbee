@@ -24,8 +24,8 @@
  * with the other sound settings, as always.
  *
  * Self-contained: this file, core/tuning.js, audio/tuning-worker.js, and
- * the lines marked "Tuning (" (app.js, open-file.js, index.html,
- * config.js, style.css). With CONFIG.tuning.enabled off, the button and
+ * the lines marked "Tuning (" (app.js, open-file.js, project/index.js,
+ * project/last-session.js, index.html, config.js, style.css). With CONFIG.tuning.enabled off, the button and
  * the knob are removed and nothing else happens.
  *
  *   bindTuning()       wires the button and the knob (once, at startup)
@@ -36,6 +36,7 @@
  * ===================================================================== */
 
 import { CONFIG } from "../config.js";
+import { createEmitter } from "../core/emitter.js";
 import { formatSigned } from "../core/format.js";
 import { correctionCents, trackReference } from "../core/tuning.js";
 import { bindTypedReadout, setSetting } from "../ui/controls.js";
@@ -45,6 +46,11 @@ import { readStored, store } from "../ui/storage.js";
 import { notify } from "../ui/toast.js";
 
 const REFERENCE_KEY = "earbee.tuningReference";
+
+// "applied": Fine was set, maybe a while after the click (once measured),
+// so the project and the last session check for changes
+// (features/project/index.js, last-session.js).
+export const tuningEvents = createEmitter();
 
 // Why measuring failed, by the worker's error kind (decode-worker.js).
 const FAILURES = {
@@ -113,6 +119,7 @@ function apply({ offsetCents, name }) {
   const a = reference;
   const cents = correctionCents(offsetCents, a);
   setSetting("cents", cents);
+  tuningEvents.emit("applied");
   notify(
     `“${name}” ${whereItIs(offsetCents)}. Tuned to A = ${hertz(a)} Hz: Fine is now ${formatSigned(cents, " ct")}.`,
   );

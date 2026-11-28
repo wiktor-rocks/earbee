@@ -132,6 +132,11 @@ module.exports = async function (h) {
   const again = await clickBusy();
   await measured();
   check("tuning: a new file is measured again", again, JSON.stringify(await state()));
+  // Fine was set once measured, a while after the click, and nothing else
+  // changed: still unsaved (the title's •), as any change.
+  await sleep(100);
+  const title = await js(`document.title`);
+  check("tuning: Fine set by Tune counts as an unsaved change", title.endsWith(" •"), title);
 
   // A second click stops a measurement: Fine stays as it was.
   await openFile(path.join(FIXTURES, "tone.wav"));

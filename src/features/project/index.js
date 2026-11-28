@@ -31,7 +31,8 @@ import { notify } from "../../ui/toast.js";
 import { beatEvents } from "../beats.js";
 import { importChapters } from "../marks.js";
 import { stemsStage } from "../stems/index.js";
-import { loadMediaFile, withLoading } from "../open-file.js";
+import { tuningEvents } from "../tuning.js"; // Tuning (src/features/tuning.js)
+import { isLoading, loadMediaFile, withLoading } from "../open-file.js";
 import { bindLastSession, bridge as lastSession, projectSaved, sessionStarted } from "./last-session.js";
 import { SECTIONS } from "./sections.js";
 
@@ -122,10 +123,18 @@ function renderTitle() {
   dom.fileMenuButton.classList.toggle("unsaved", session.dirty);
 }
 
+// What the last check saw: only a change restarts the autosave's wait (a
+// click or key that changes nothing, stepping, moving the cursor, doesn't
+// put it off). Null after a save or a new session: the next check counts.
+let seenState = null;
+
 function checkDirty() {
-  const dirty = Boolean(bridge) && hasAudio() && (session.saved === null || dirtyingState() !== session.saved);
+  const state = bridge && hasAudio() ? dirtyingState() : null;
+  const dirty = state !== null && (session.saved === null || state !== session.saved);
+  const changed = state !== seenState;
+  seenState = state;
   if (dirty === session.dirty) {
-    if (dirty) scheduleAutosave(); // a change more: the wait starts again
+    if (dirty && changed) scheduleAutosave(); // a change more: the wait starts again
     return;
   }
   session.dirty = dirty;
@@ -148,6 +157,7 @@ function scheduleDirtyCheck() {
 // change made while it was writing is still unsaved).
 function markSaved(state = dirtyingState()) {
   session.saved = state;
+  seenState = null;
   checkDirty();
   renderTitle();
 }
@@ -242,15 +252,16 @@ export async function confirmUnsaved() {
 
 /* ---------- Sessions ---------- */
 
-// Counts the sessions started: a save that ends after another file has
-// opened (Don't save, while it was still writing) leaves that one alone.
+// Counts the sessions started, from the moment a load begins (before
+// anything of the old one is reset): a save of the old one that is still
+// preparing gives up, and one that ends after another file has opened
+// (Don't save, while it was still writing) leaves that one alone.
 let sessionNumber = 0;
 
 // A media file opened on its own: a new, untitled session. Its URL in the
 // main process is what a project will name it by (a download already has one).
 /** @param {import("../../core/media.js").Media} media */
 async function startMediaSession(media) {
-  sessionNumber++;
   Object.assign(session, { mediaName: media.name, path: null, name: null, embedded: false, linkable: true });
   session.mediaUrl = "url" in media ? media.url : null;
   if (!session.mediaUrl && bridge && media instanceof File) {
@@ -273,6 +284,7 @@ async function startMediaSession(media) {
  * @param {{ chapters?: { start: number, end: number, title: string }[] }} [options]
  */
 export async function loadMedia(media, signal, { chapters = [] } = {}) {
+  sessionNumber++;
   const notices = await loadMediaFile(media, signal);
   const added = importChapters(chapters);
   if (added) notify(`Added ${added} chapter${added === 1 ? "" : "s"} as marks`);
@@ -335,6 +347,7 @@ export async function openLastSession() {
   }
   if (opened.kind === "media") {
     return withLoading(opened.media.name, async (signal) => {
+      sessionNumber++;
       const notices = await loadMediaFile(opened.media, signal);
       await startMediaSession(opened.media);
       notices.push(...restoreProject(opened.sections, player.transport.duration));
@@ -437,13 +450,18 @@ async function writeNow(where, { quiet = false }) {
   if (!session.mediaUrl)
     throw new AppError(`“${session.mediaName}” isn't a file on this computer, so a project can't name it.`);
   commitTyping(); // (a save by itself never starts while a name is being typed)
+  const mine = sessionNumber;
   // What a section is still making, first (sections.js, prepare).
   await Promise.all(SECTIONS.map((section) => section.prepare?.()));
+  // Something else began to open meanwhile, or is opening (Unsaved changes
+  // were asked about first, so a save by itself, or one a pause set off,
+  // has no business now): what is there isn't this project's, or is half
+  // replaced.
+  if (mine !== sessionNumber || isLoading()) return false;
   // What is written, and so what counts as saved once it is: a change
   // made while it's being written stays unsaved.
   const sections = captureProject();
   const state = dirtyingState();
-  const mine = sessionNumber;
   const result = await bridge.save({
     file,
     mediaUrl: session.mediaUrl,
@@ -541,6 +559,7 @@ export function bindProject() {
     window.addEventListener(type, scheduleDirtyCheck, { capture: true });
   marks.on("change", scheduleDirtyCheck);
   beatEvents.on("found", scheduleDirtyCheck);
+  tuningEvents.on("applied", scheduleDirtyCheck); // Tuning (src/features/tuning.js)
   // Saving by itself: turned on (with unsaved changes), or playback stopped.
   onPrefsChange("general", () => scheduleAutosave());
   player.transport.on("state", () => scheduleAutosave());

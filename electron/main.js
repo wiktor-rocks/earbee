@@ -337,14 +337,11 @@ app.whenReady().then(() => {
     projectFiles,
     pages: () => [...mainWindows].map((win) => win.webContents),
   });
-  sessions = createSessionStore(path.join(userData, "last-session"), {
-    mediaFiles,
-    projectFiles,
-    alone: () => app.isPackaged, // it holds the lock: no other EarBee uses the folder
-  });
-  // An earlier run's stems copies nothing names any more go now, not only
-  // after the next change. (Only when no other EarBee can be using them.)
-  if (app.isPackaged) sessions.tidy();
+  sessions = createSessionStore(path.join(userData, "last-session"), { mediaFiles, projectFiles });
+  // An earlier run's stems copies nothing names any more, a day old, go
+  // now, not only after the next change. (Not younger ones: `npm start`
+  // beside the installed EarBee uses the same folder, lock or not.)
+  sessions.tidy();
   handleSessions(ipcMain, sessions);
   handleDownloads(ipcMain, {
     binDir: path.join(userData, "bin"),

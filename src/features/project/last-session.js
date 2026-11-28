@@ -22,6 +22,7 @@ import { hasAudio, marks, player } from "../../context.js";
 import { formatWhen } from "../../core/format.js";
 import { dom, element, onClick } from "../../ui/dom.js";
 import { beatEvents } from "../beats.js";
+import { tuningEvents } from "../tuning.js"; // Tuning (src/features/tuning.js)
 import { stemsRevision, stemsStage, stemsToSave, whenPrepared } from "../stems/index.js";
 import { SECTIONS } from "./sections.js";
 
@@ -261,6 +262,7 @@ export async function bindLastSession({ session, open }) {
     window.addEventListener(type, () => scheduleWrite(), { capture: true });
   marks.on("change", () => scheduleWrite());
   beatEvents.on("found", () => scheduleWrite());
+  tuningEvents.on("applied", () => scheduleWrite()); // Tuning (src/features/tuning.js)
   player.transport.on("state", () => scheduleWrite());
   player.transport.on("jump", () => scheduleWrite());
   // While playing, the place now and then (nothing else changes it);
