@@ -18,6 +18,7 @@ module.exports = async function (h) {
         fine: Number(document.getElementById("centShift").value),
         semitones: Number(document.getElementById("semitoneShift").value),
         reference: document.getElementById("tuneReference").value,
+        readout: document.getElementById("tuneReferenceValue")?.textContent ?? "",
       };
     })()`);
   const busy = async () => (await state()).busy;
@@ -26,11 +27,12 @@ module.exports = async function (h) {
     for (let i = 0; i < 300 && (await busy()); i++) await sleep(50);
     return state();
   }
+  // Turns the A's knob, as dragging it would.
   const setReference = (hz) =>
     js(`(() => {
-      const box = document.getElementById("tuneReference");
-      box.value = ${JSON.stringify(String(hz))};
-      box.dispatchEvent(new Event("change"));
+      const knob = document.getElementById("tuneReference");
+      knob.value = "${hz}";
+      knob.dispatchEvent(new Event("input"));
     })()`);
   const setSemitones = (value) =>
     js(`(() => {
@@ -47,11 +49,13 @@ module.exports = async function (h) {
   await ensurePaused();
   let s = await state();
   check(
-    "tuning: Tune and its A are in the Pitch section, 440 Hz at first",
+    "tuning: Tune and its A, a knob, are in the Pitch section, 440 Hz at first",
     s.text === "Tune" &&
       !s.busy &&
       s.reference === "440" &&
-      (await js(`!!document.querySelector(".pitch-group #tune")`)),
+      s.readout === "A = 440 Hz" &&
+      (await js(`!!document.querySelector(".pitch-group #tune")`)) &&
+      (await js(`!!document.querySelector(".pitch-group .knob #tuneReference")`)),
     JSON.stringify(s),
   );
 
@@ -90,26 +94,28 @@ module.exports = async function (h) {
   s = await state();
   check(
     "tuning: another A (450 Hz) is applied at once, without measuring again",
-    !s.busy && near(s.fine, 15) && s.reference === "450",
+    !s.busy && near(s.fine, 15) && s.reference === "450" && s.readout === "A = 450 Hz",
     JSON.stringify(s),
   );
 
-  // Enter in the box tunes too; the box keeps to its range.
-  await js(`(() => {
-    const box = document.getElementById("tuneReference");
-    box.focus();
-    box.value = "999";
-  })()`);
+  // Typed, as the other knobs' values are: double-click, a number, Enter.
+  // Kept to its range; Tune then applies it.
+  await js(
+    `document.getElementById("tuneReferenceValue").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`,
+  );
+  await sleep(50);
+  const field = await js(`document.activeElement.matches(".knob-value-field") ? document.activeElement.value : null`);
+  await js(`document.activeElement.value = "999"`);
   key("Return");
   await sleep(100);
+  await js(`document.getElementById("tune").click()`);
   s = await state();
   check(
-    "tuning: Enter in the box tunes, and the A is kept to 400 … 480 Hz",
+    "tuning: the A is typed like the other knobs' values, and kept to 400 … 480 Hz",
     // 480 Hz is 151 cents above 440: the song (24 sharp) goes up 27, to its nearest notes.
-    s.reference === "480" && !s.busy && near(s.fine, 27),
-    JSON.stringify(s),
+    field === "450" && s.reference === "480" && s.readout === "A = 480 Hz" && !s.busy && near(s.fine, 27),
+    JSON.stringify({ field, ...s }),
   );
-  await js(`document.getElementById("tuneReference").blur()`);
   await setReference(440);
 
   /* ---------- A new file ---------- */

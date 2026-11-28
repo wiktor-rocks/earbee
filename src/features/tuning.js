@@ -2,8 +2,10 @@
  * TUNING
  * Tuning the song to your instrument, on demand: the Pitch section's Tune
  * button (or T) measures how far the song's notes sit from A = 440 Hz,
- * then sets Fine so that it plays at the A in the box beside the button
- * (440 Hz at first; 432, 442, whatever your instrument is tuned to).
+ * then sets Fine so that it plays at the A on the "Tune to" knob beside
+ * the button (440 Hz at first; 432, 442, whatever your instrument is
+ * tuned to). The knob works like the others: drag, the wheel, the arrow
+ * keys, or a double-click on its value to type one.
  *
  *   1. A worker (audio/tuning-worker.js) decodes the whole song again and
  *      measures it (core/tuning.js): a few seconds, off the page's main
@@ -24,9 +26,9 @@
  * Self-contained: this file, core/tuning.js, audio/tuning-worker.js, and
  * the lines marked "Tuning (" (app.js, open-file.js, index.html,
  * config.js, style.css). With CONFIG.tuning.enabled off, the button and
- * the box are removed and nothing else happens.
+ * the knob are removed and nothing else happens.
  *
- *   bindTuning()       wires the button and the box (once, at startup)
+ *   bindTuning()       wires the button and the knob (once, at startup)
  *   resetTuning(media) a new file is open: a measurement stops, and what
  *                      was measured is forgotten
  *   tune()             the button and T: measure (or use what was), then
@@ -36,8 +38,9 @@
 import { CONFIG } from "../config.js";
 import { formatSigned } from "../core/format.js";
 import { correctionCents, trackReference } from "../core/tuning.js";
-import { setSetting } from "../ui/controls.js";
-import { $, onClick, showNotice } from "../ui/dom.js";
+import { bindTypedReadout, setSetting } from "../ui/controls.js";
+import { $, guarded, onClick, showNotice } from "../ui/dom.js";
+import { buildKnob, snapToStep } from "../ui/knob.js";
 import { readStored, store } from "../ui/storage.js";
 import { notify } from "../ui/toast.js";
 
@@ -59,18 +62,24 @@ let worker = null; // while measuring
 let run = 0; // counts measurements; one that's no longer the latest is ignored
 
 const button = () => /** @type {HTMLButtonElement} */ ($("tune"));
-const box = () => /** @type {HTMLInputElement} */ ($("tuneReference"));
 
-// The A in the box, within its range, to a tenth of a hertz; the first
-// one if the box is empty or not a number.
-function reference() {
-  const { min, max, initial } = CONFIG.tuning.reference;
-  const value = Number.parseFloat(box().value);
-  if (!Number.isFinite(value)) return initial;
-  return Math.round(Math.min(max, Math.max(min, value)) * 10) / 10;
-}
+let reference = CONFIG.tuning.reference.initial; // Hz, the A on the knob
+/** @type {{ render: (value: number) => void } | null} */
+let knob = null;
 
 const hertz = (value) => `${Math.round(value * 10) / 10}`;
+const formatReference = (value) => `A = ${hertz(value)} Hz`;
+
+// A new A on the knob: within its range, on its step; shown, and
+// remembered between runs.
+function setReference(value) {
+  reference = snapToStep(Number(value), CONFIG.tuning.reference);
+  const input = /** @type {HTMLInputElement} */ ($("tuneReference"));
+  input.value = String(reference);
+  knob?.render(reference);
+  $("tuneReferenceValue").textContent = formatReference(reference);
+  store(REFERENCE_KEY, String(reference));
+}
 
 /** @param {number | null} fraction How far a measurement has got; null: none running. */
 function render(fraction) {
@@ -101,7 +110,7 @@ function whereItIs(offsetCents) {
 
 /** @param {{ offsetCents: number, name: string }} found */
 function apply({ offsetCents, name }) {
-  const a = reference();
+  const a = reference;
   const cents = correctionCents(offsetCents, a);
   setSetting("cents", cents);
   notify(
@@ -179,22 +188,24 @@ export function bindTuning() {
     $("tuneRow")?.remove();
     return;
   }
-  const { min, max, step, initial } = CONFIG.tuning.reference;
-  const field = box();
-  Object.assign(field, { min: String(min), max: String(max), step: String(step) });
-  field.value = readStored(REFERENCE_KEY) ?? String(initial);
-  field.value = String(reference());
-  field.addEventListener("change", () => {
-    field.value = String(reference());
-    store(REFERENCE_KEY, field.value);
+  const range = CONFIG.tuning.reference;
+  const input = /** @type {HTMLInputElement} */ ($("tuneReference"));
+  Object.assign(input, { min: String(range.min), max: String(range.max), step: String(range.step) });
+  // The arc starts from 440 Hz, as the pitch knobs' start from 0.
+  knob = buildKnob(input, { range, centred: true, onInput: guarded(setReference) });
+  input.addEventListener(
+    "input",
+    guarded(() => setReference(input.value)),
+  );
+  // Typed: "432", "432.5 Hz", "A = 442" (the text before the number is
+  // left out).
+  bindTypedReadout($("tuneReferenceValue"), {
+    value: () => reference,
+    set: setReference,
+    parse: (text) => Number.parseFloat(text.replace(",", ".").replace(/^[^\d.]*/, "")),
   });
-  // Enter in the box tunes to it.
-  field.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    field.dispatchEvent(new Event("change"));
-    if (!worker) tune();
-  });
+  const stored = Number.parseFloat(readStored(REFERENCE_KEY) ?? "");
+  setReference(Number.isFinite(stored) ? stored : range.initial);
   render(null);
   onClick(button(), tune);
 }

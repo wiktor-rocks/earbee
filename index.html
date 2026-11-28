@@ -581,15 +581,18 @@
                   <output id="centValue" class="knob-value">+0 ct</output>
                 </div>
               </div>
-              <!-- Tuning (src/features/tuning.js): Tune measures the song's
-                   tuning and sets Fine so it plays at the A beside it. -->
+              <!-- Tuning (src/features/tuning.js): the A to tune to, as a
+                   knob, and Tune, which measures the song's tuning and
+                   sets Fine so it plays at that A. -->
               <div id="tuneRow" class="tune-row">
+                <div class="knob-cell">
+                  <input id="tuneReference" type="range" />
+                  <div class="knob-text">
+                    <label for="tuneReference">Tune to</label>
+                    <output id="tuneReferenceValue" class="knob-value">A = 440 Hz</output>
+                  </div>
+                </div>
                 <button id="tune" class="small tune-button" type="button">Tune</button>
-                <label class="tune-reference">
-                  A =
-                  <input id="tuneReference" type="number" inputmode="decimal" aria-label="The A to tune to, in hertz" />
-                  Hz
-                </label>
               </div>
             </div>
 

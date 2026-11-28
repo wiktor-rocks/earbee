@@ -43,6 +43,18 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-11-28: Tuning's A is a knob
+
+- **What:** the A that Tune tunes to is now a knob, "Tune to", under Semitones, with Tune beside it, like Fine. It works like the other knobs: drag, the wheel, the arrow keys, Shift for fine. Its value ("A = 440 Hz") is typed the same way as theirs: double-click, a number, Enter (Escape leaves it). It's still kept to 400–480 Hz, in steps of 0.1 Hz, and remembered between runs. Typing an A no longer tunes by itself; Tune (or `T`) does.
+- **Why:** the owner: "it should be a knob like everything else, and the text field should be like the others."
+- **How:**
+  - the knob is `buildKnob` (`src/ui/knob.js`), its arc starting from 440 Hz as the pitch knobs' start from 0;
+  - the typed field is the knobs' own, made reusable as `bindTypedReadout` in `src/ui/controls.js`: `bindTypedValue` (the sound settings) now calls it, unchanged in what it does. It takes "432", "432.5 Hz" or "A = 442".
+  - The A isn't one of `SLIDERS`: those are the song's sound settings, reset when a file opens and saved in projects, and the A is your instrument's.
+  - `.tune-row` is `display: contents`, so the knob and the button sit in the Pitch section's two columns.
+- **Where:** `src/features/tuning.js` (`setReference`, `bindTuning`), `src/ui/controls.js` (`bindTypedReadout`), `index.html` (`#tuneRow`), `style.css` (Sound dock), `docs/glossary.md`, `tests/e2e/25-tuning.cjs`.
+- **Verified by:** `npm run check`; `npm run test:unit` (519 pass); `TB_TOPICS=03,05,25 npm test` (87 pass, smoke 39). Topic 05 checks typing the other knobs' values. Topic 25 now checks the knob, typing 999 (kept to 480; the field showed 450 first), and turning the knob to 450. Its screenshot shows the knob under Semitones with Tune beside it. Not tried by hand in a real window.
+
 ## 2026-11-28: Tune the song to your A
 
 - **What:** the Pitch section has a **Tune** button, with "A = [440] Hz" beside it, and the key `T` does the same:

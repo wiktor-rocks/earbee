@@ -345,23 +345,38 @@ const parseTyped = (text) => Number.parseFloat(text.replace("−", "-").replace(
 // number. Enter (or clicking away) sets it, snapped to the slider's step;
 // Escape, or something that isn't a number, leaves the value as it was.
 function bindTypedValue(key, slider) {
-  const readout = $(slider.readoutId);
+  bindTypedReadout($(slider.readoutId), {
+    value: () => settings[key],
+    set: (value) => setSetting(key, snapToStep(value, slider.range)),
+    ...slider.typed,
+  });
+}
+
+/**
+ * The same for any knob's value, `readout`, also one that isn't a sound
+ * setting (Tuning's A, src/features/tuning.js): set(number) gets what was
+ * typed, not yet snapped. `text` turns the value into the field's text and
+ * `parse` the text back (by default the number alone, and parseTyped).
+ * @param {HTMLElement} readout
+ * @param {{ value: () => number, set: (value: number) => void, text?: (value: number) => string, parse?: (text: string) => number }} how
+ */
+export function bindTypedReadout(readout, { value, set, text = String, parse = parseTyped }) {
   readout.title = "Double-click to type a value";
 
   readout.addEventListener("dblclick", () => {
     const field = element("input", {
       type: "text",
       className: "knob-value-field",
-      value: slider.typed ? slider.typed.text(settings[key]) : String(settings[key]),
+      value: text(value()),
       ariaLabel: readout.title,
     });
     let done = false;
     const finish = (apply) => {
       if (done) return;
       done = true;
-      const value = slider.typed ? slider.typed.parse(field.value) : parseTyped(field.value);
+      const typed = parse(field.value);
       field.replaceWith(readout);
-      if (apply && Number.isFinite(value)) setSetting(key, snapToStep(value, slider.range));
+      if (apply && Number.isFinite(typed)) set(typed);
     };
     field.addEventListener("keydown", (event) => {
       if (event.key === "Enter") finish(true);
