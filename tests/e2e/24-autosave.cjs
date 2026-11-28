@@ -1,7 +1,8 @@
 // Save projects automatically (Settings › General; "Saving by itself" in
 // src/features/project/index.js): off at first; on, a project saves itself
-// a moment after a change, quietly, but not while playing, while a name is
-// being typed or while the stems are being separated; a song never saved
+// a moment after a change, quietly, but its file not while playing (the
+// last session keeps the change meanwhile, and then the • goes), nor while a
+// name is being typed or while the stems are being separated; a song never saved
 // isn't; opening another file saves first, without asking; a project with
 // its media inside saves too; a failure is shown once. (Closing without
 // asking is guardClose's: tests/unit/close-guard.test.mjs.) Opens what it
@@ -13,6 +14,7 @@ const path = require("path");
 module.exports = async function (h) {
   const { js, key, check, sleep, setFiles, click, toasts, clearToasts, ensurePaused } = h;
   const { projectDialogs, setStemDelay, setSaveDelay, askToClose, closeReplies, memory, FIXTURES, OUTPUT } = h;
+  const { lastSessionFolder } = h;
 
   const folder = path.join(OUTPUT, "autosave");
   // Writable again first, in case a run before stopped while it wasn't.
@@ -115,22 +117,29 @@ module.exports = async function (h) {
     `${semitonesIn(work)} semitones; ${await title()}`,
   );
 
-  /* ---------- Not while playing ---------- */
+  /* ---------- While playing: kept in the last session; the file once it stops ---------- */
 
+  const isPlaying = () => js(`import("./src/context.js").then(({ player }) => player.transport.playing)`);
   await click(4);
   key("Space");
   await sleep(500);
   key("M"); // at the playhead, while it plays
   await sleep(200);
-  const playing = await js(`import("./src/context.js").then(({ player }) => player.transport.playing)`);
+  const marked = { playing: await isPlaying(), unsaved: await unsaved() }; // not kept yet
   await waitOut();
-  const whilePlaying = marksIn(work);
+  const whilePlaying = { playing: await isPlaying(), marks: marksIn(work), unsaved: await unsaved() };
   await ensurePaused();
   await waitOut();
   check(
-    "autosave: not while playing; saved once it stops",
-    playing && whilePlaying === 2 && marksIn(work) === 3,
-    JSON.stringify({ playing, whilePlaying, after: marksIn(work) }),
+    "autosave: while playing, the file waits, but the • goes once the change is kept; saved once it stops",
+    marked.playing &&
+      marked.unsaved &&
+      whilePlaying.playing &&
+      whilePlaying.marks === 2 &&
+      !whilePlaying.unsaved &&
+      marksIn(work) === 3 &&
+      !(await unsaved()),
+    JSON.stringify({ marked, whilePlaying, after: marksIn(work) }),
   );
 
   /* ---------- Not while a name is typed ---------- */
@@ -218,11 +227,14 @@ module.exports = async function (h) {
   await sleep(2400); // the save by itself has started, and is still going
   await addMark(6);
   await sleep(1500); // it's done; the second mark came too late for it
-  const afterFirst = { marks: marksInside(), unsaved: await unsaved() };
+  // Unsaved as far as the file goes (the last session says so), though
+  // the • may have gone already: the change is kept there.
+  const behind = () => JSON.parse(fs.readFileSync(path.join(lastSessionFolder, "session.json"), "utf8")).unsaved;
+  const afterFirst = { marks: marksInside(), behind: behind() };
   await sleep(4500); // the next save by itself
   check(
     "autosave: a change made while a save is going stays unsaved, then saves itself",
-    afterFirst.marks === 2 && afterFirst.unsaved && marksInside() === 3 && !(await unsaved()),
+    afterFirst.marks === 2 && afterFirst.behind && marksInside() === 3 && !(await unsaved()) && !behind(),
     JSON.stringify({ afterFirst, then: marksInside() }),
   );
 
@@ -370,14 +382,15 @@ module.exports = async function (h) {
   const duringSeparation = marksIn(stemsProject);
   for (let i = 0; i < 1200 && (await stage()) !== "ready"; i++) await sleep(100);
   setStemDelay(0);
-  for (let i = 0; i < 100 && (await unsaved()); i++) await sleep(200);
-  const saved = JSON.parse(
-    (() => {
-      const bytes = fs.readFileSync(stemsProject);
-      const end = bytes.indexOf(0);
-      return bytes.subarray(0, end === -1 ? bytes.length : end).toString("utf8");
-    })(),
-  );
+  const headerOf = (file) => {
+    const bytes = fs.readFileSync(file);
+    const end = bytes.indexOf(0);
+    return JSON.parse(bytes.subarray(0, end === -1 ? bytes.length : end).toString("utf8"));
+  };
+  // (The file, not the •: that may go first, once the last session has
+  // the stems too.)
+  for (let i = 0; i < 100 && !headerOf(stemsProject).sections.stems?.stems; i++) await sleep(200);
+  const saved = headerOf(stemsProject);
   check(
     "autosave: not while the stems are being separated; saved, with them, once they're ready",
     (!["separate", "rest"].includes(separating) || duringSeparation === 0) &&
@@ -394,5 +407,17 @@ module.exports = async function (h) {
   await addMark(2);
   await waitOut();
   check("autosave off again: a change waits for Save", await unsaved());
+  await click(4);
+  key("Space");
+  await sleep(500);
+  key("M");
+  await waitOut();
+  const offPlaying = { playing: await isPlaying(), unsaved: await unsaved() };
+  await ensurePaused();
+  check(
+    "…and while playing, kept in the last session or not, the • stays",
+    offPlaying.playing && offPlaying.unsaved,
+    JSON.stringify(offPlaying),
+  );
   projectDialogs.confirm = "discard";
 };

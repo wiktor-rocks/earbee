@@ -17,8 +17,22 @@
 // while playing, for the place; and as the page goes (closing, reloading),
 // synchronously, so a normal quit always leaves the latest. A kill leaves
 // the write before it. Only when something changed.
+//
+// For a project, this is its journal: its changes are kept here even while
+// it plays, when the project's own file waits for a pause, and opening the
+// project after a crash, however it's opened, brings them back
+// (electron/session-store.js, changesFor). journalEvents says when what is
+// open is kept in full, "kept" { state, complete }: `state` is the page's
+// dirtying state it was taken with (features/project/index.js), and
+// `complete` is false while new stems wait to be copied. "displaced": another
+// window's session has taken this one's place (one per computer), so what
+// was kept of this one isn't any more. The project feature decides what
+// that means for the • (src/project/unsaved.js); this file doesn't. Don't
+// save, as something else opens: changesThrownAway, so they aren't
+// brought back either.
 import { CONFIG } from "../../config.js";
 import { hasAudio, marks, player } from "../../context.js";
+import { createEmitter } from "../../core/emitter.js";
 import { formatWhen } from "../../core/format.js";
 import { dom, element, onClick } from "../../ui/dom.js";
 import { beatEvents } from "../beats.js";
@@ -37,16 +51,22 @@ import { SECTIONS } from "./sections.js";
  * @property {(token: string, id: string, bytes: Uint8Array) => Promise<{ ok: boolean, error?: string }>} addStem
  * @property {(token: string) => Promise<{ ok: boolean, error?: string }>} endStems
  * @property {(token: string) => Promise<{ ok: boolean, error?: string }>} abortStems
+ * @property {(callback: () => void) => () => void} onDisplaced
+ * @property {() => Promise<void>} dropChanges
  *
  * @typedef {{ mediaUrl: string, sections: Record<string, any>, unsaved: boolean }} SessionRequest
+ * @typedef {{ mediaUrl: string | null, unsaved: boolean, state: string | null }} OpenNow What is open, from features/project/index.js.
  * @typedef {{ name: string, savedAt: number, project: string | null, unsaved: boolean }} SessionSummary
  * @typedef {"project" | "file"} StemsFrom Where the session's stems are: the open project's, or the copy.
  */
 
 export const bridge = /** @type {SessionBridge | undefined} */ (/** @type {any} */ (window).earbee?.session);
 
+/** "kept" { state, complete }, "displaced": see the top of this file. */
+export const journalEvents = createEmitter();
+
 /** What is open, from features/project/index.js. */
-let current = () => /** @type {{ mediaUrl: string | null, unsaved: boolean }} */ ({ mediaUrl: null, unsaved: false });
+let current = () => /** @type {OpenNow} */ ({ mediaUrl: null, unsaved: false, state: null });
 
 // The stems' bytes the session can name, and where they are: their
 // revision (features/stems/: it changes whenever new stems are separated,
@@ -58,6 +78,9 @@ let named = null;
 /** @type {Record<string, any> | null} */
 let keptStems = null;
 let lastWritten = "";
+// The write of `lastWritten`: whether it landed (a skipped write, the same
+// again, waits for it before saying it's kept).
+let lastLanded = Promise.resolve(false);
 let copying = false;
 let sessions = 0; // counts the sessions started: a copy for an earlier one stops
 
@@ -75,6 +98,8 @@ function stemsSectionNow() {
   return { ...data, stems: null }; // new stems, not copied yet
 }
 
+// Every section's saved form; `complete` is false if the stems that are
+// open were left out (new ones: not copied yet).
 function capture() {
   /** @type {Record<string, any>} */
   const sections = {};
@@ -84,25 +109,39 @@ function capture() {
   }
   const stems = stemsSectionNow();
   if (stems) sections.stems = stems;
-  return sections;
+  // (Stems there are, but not named here: new ones, being prepared or not
+  // copied yet. `mix` is null without stems.)
+  const hasStems = stemsRevision().mix !== null;
+  const complete = !hasStems || Boolean(/** @type {Record<string, any> | null} */ (stems)?.stems);
+  return { sections, complete };
 }
 
-/** @returns {SessionRequest | null} */
-function request() {
-  const { mediaUrl, unsaved } = current();
+/** @returns {{ request: SessionRequest, state: string | null, complete: boolean } | null} */
+function snapshot() {
+  const { mediaUrl, unsaved, state } = current();
   if (!bridge || !mediaUrl || !hasAudio()) return null;
-  return { mediaUrl, sections: capture(), unsaved };
+  const { sections, complete } = capture();
+  return { request: { mediaUrl, sections, unsaved }, state, complete };
 }
 
-// Keeps the session now, if anything changed since the last time.
+// Keeps the session now, if anything changed since the last time; then,
+// once it's on disk, says so ("kept").
 async function write() {
-  const now = request();
-  if (!now) return;
+  const now = snapshot();
+  if (!now || !bridge) return;
   copyStemsSoon();
-  const text = JSON.stringify(now);
-  if (text === lastWritten) return;
-  lastWritten = text;
-  if (!(await bridge?.write(now).catch(() => false))) lastWritten = "";
+  const text = JSON.stringify(now.request);
+  if (text !== lastWritten) {
+    lastWritten = text;
+    lastLanded = bridge
+      .write(now.request)
+      .catch(() => false)
+      .then((landed) => {
+        if (!landed && lastWritten === text) lastWritten = ""; // again, next time
+        return landed;
+      });
+  }
+  if (await lastLanded) journalEvents.emit("kept", { state: now.state, complete: now.complete });
 }
 
 /** Keeps the session now, if anything changed (for the tests: how long it takes). */
@@ -116,6 +155,18 @@ export function scheduleWrite(delay = CONFIG.session.autosaveDelay) {
     timer = 0;
     write().catch((error) => console.warn("Couldn't keep the session:", error));
   }, delay);
+}
+
+/**
+ * Don't save, as something else opens: what is open now isn't kept any more
+ * (a project goes back to as last saved there), so it isn't offered back,
+ * nor brought back when the project opens again. Resolves once it's done.
+ */
+export async function changesThrownAway() {
+  clearTimeout(timer); // a write of what was thrown away, still to come
+  timer = 0;
+  lastWritten = "";
+  await bridge?.dropChanges().catch((error) => console.warn("Couldn't drop the session's changes:", error));
 }
 
 /* ---------- The stems' copy ---------- */
@@ -252,12 +303,18 @@ function renderOffer(summary, open) {
  * Starts keeping the session, and offers the last one on the welcome
  * screen; resolves once the offer is in place (the window shows with it).
  * @param {object} options
- * @param {() => { mediaUrl: string | null, unsaved: boolean }} options.session What is open.
+ * @param {() => OpenNow} options.session What is open.
  * @param {() => Promise<unknown>} options.open Reopens the last session.
  */
 export async function bindLastSession({ session, open }) {
   if (!bridge) return;
   current = session;
+  // Another window's session is the last one now: this one's is written
+  // again at its next change.
+  bridge.onDisplaced(() => {
+    lastWritten = "";
+    journalEvents.emit("displaced");
+  });
   for (const type of ["input", "change", "click", "pointerup", "keyup"])
     window.addEventListener(type, () => scheduleWrite(), { capture: true });
   marks.on("change", () => scheduleWrite());
@@ -272,8 +329,8 @@ export async function bindLastSession({ session, open }) {
     else if (hasAudio()) copyStemsSoon();
   }, CONFIG.session.playingInterval);
   window.addEventListener("pagehide", () => {
-    const now = request();
-    if (now && JSON.stringify(now) !== lastWritten) bridge.writeFinal(now);
+    const now = snapshot();
+    if (now && JSON.stringify(now.request) !== lastWritten) bridge.writeFinal(now.request);
   });
 
   const summary = await bridge.summary().catch(() => null);

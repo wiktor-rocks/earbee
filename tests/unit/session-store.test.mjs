@@ -10,7 +10,13 @@ import { after, beforeEach, describe, test } from "node:test";
 import { formatWhen } from "../../src/core/format.js";
 
 const require = createRequire(import.meta.url);
-const { createSessionStore, parseSession } = require("../../electron/session-store.js");
+const {
+  createSessionStore,
+  keptChangesApply,
+  openWithKeptChanges,
+  samePath,
+  parseSession,
+} = require("../../electron/session-store.js");
 const { createMediaFiles } = require("../../electron/media-files.js");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-session-test-"));
@@ -27,7 +33,7 @@ const sections = (extra = {}) => ({ marks: { version: 1, marks: [{ time: 3 }] },
 
 // A store with a stand-in for the project files: opening the project
 // answers its own sections (with stems, as URLs).
-function setup({ now = () => 1_000 } = {}) {
+function setup({ now = () => 1_000, onDisplaced = undefined } = {}) {
   const mediaFiles = createMediaFiles();
   const opened = [];
   const projectFiles = {
@@ -42,8 +48,8 @@ function setup({ now = () => 1_000 } = {}) {
       };
     },
   };
-  const store = createSessionStore(folder, { mediaFiles, projectFiles, now });
-  return { store, mediaFiles, opened };
+  const store = createSessionStore(folder, { mediaFiles, projectFiles, now, onDisplaced });
+  return { store, mediaFiles, opened, projectFiles };
 }
 
 const sessionJson = () => JSON.parse(fs.readFileSync(path.join(folder, "session.json"), "utf8"));
@@ -212,7 +218,7 @@ describe("the last session", () => {
       { final: true },
     );
     assert.equal(sessionJson().sections.step.n, 2, "written before write() returned");
-    await earlier;
+    assert.equal(await earlier, false, "overtaken: it didn't land");
     assert.equal(sessionJson().sections.step.n, 2);
     assert.deepEqual(fs.readdirSync(folder), ["session.json"], "no temporary file left");
   });
@@ -389,6 +395,153 @@ describe("the last session", () => {
     await assert.rejects(ending, /isn't wanted/);
     await new Promise((resolve) => setTimeout(resolve, 50)); // the removal, after the append
     assert.deepEqual(fs.readdirSync(folder), []);
+  });
+
+  /* ---------- The project's journal: its kept changes, however it's opened ---------- */
+
+  // A project open in window `sender`, its page "p1", an unsaved mark kept.
+  async function keptProject(options) {
+    const kit = setup(options);
+    fs.writeFileSync(projectFile, "{}");
+    const url = kit.mediaFiles.share(songFile, { project: projectFile });
+    const keep = (from = sender, page = "p1", write = {}) =>
+      kit.store.write(
+        from,
+        {
+          mediaUrl: url,
+          sections: sections({ stems: { version: 1, stems: { audio: "project" } } }),
+          unsaved: true,
+          page,
+        },
+        write,
+      );
+    kit.store.pageStarted(sender, "p1");
+    await keep();
+    const open = openWithKeptChanges(kit.projectFiles, kit.store);
+    return { ...kit, url, keep, open };
+  }
+
+  test("opened after its window has gone: the project with its kept changes, the stems its own", async () => {
+    const { store, open } = await keptProject();
+    store.closed(sender.id);
+    const answer = await open(sender, projectFile);
+    assert.equal(answer.ok, true);
+    assert.deepEqual(answer.session.marks, sections().marks);
+    assert.deepEqual(answer.session.stems.stems.audio, { bass: { url: "x" } }, "the project's own stems");
+    assert.equal(answer.stemsFrom, "project");
+  });
+
+  test("…and after its window started a new page (a reload, or after the page crashed: no last write)", async () => {
+    const { store, open } = await keptProject();
+    store.pageStarted(sender, "p2");
+    assert.deepEqual((await open(sender, projectFile)).session.marks, sections().marks);
+  });
+
+  test("…and from an earlier run (no page of this one wrote it)", async () => {
+    const { mediaFiles, projectFiles } = await keptProject();
+    const store = createSessionStore(folder, { mediaFiles, projectFiles });
+    const answer = await openWithKeptChanges(projectFiles, store)(sender, projectFile);
+    assert.deepEqual(answer.session.marks, sections().marks);
+  });
+
+  test("while the page that kept them is still open: as saved (its changes are its own, or thrown away)", async () => {
+    const { open, keep } = await keptProject();
+    const answer = await open({ id: 2 }, projectFile);
+    assert.equal(answer.ok, true);
+    assert.equal(answer.session, undefined);
+    assert.equal((await open(sender, projectFile)).session, undefined, "nor in that window, after Don't save");
+    await keep(sender, "p1", { final: true }); // its last write, as it goes, before the next page starts
+    assert.equal((await open(sender, projectFile)).session, undefined, "a final write alone doesn't make it gone");
+  });
+
+  test("not after the project was saved since, nor for another project, nor with nothing unsaved", async () => {
+    const { store, open, mediaFiles } = await keptProject();
+    store.closed(sender.id);
+    const other = path.join(music, "other.ebee");
+    fs.writeFileSync(other, "{}");
+    assert.equal((await open(sender, other)).session, undefined, "another project");
+    const later = new Date(Date.now() + 10_000);
+    fs.utimesSync(projectFile, later, later);
+    assert.equal((await open(sender, projectFile)).session, undefined, "saved since");
+    const url = mediaFiles.share(songFile, { project: projectFile });
+    await store.write({ id: 3 }, { mediaUrl: url, sections: sections(), unsaved: false }, { final: true });
+    assert.equal((await open(sender, projectFile)).session, undefined, "nothing unsaved");
+  });
+
+  test("Don't save in the page: the project as last saved, and the window's next session kept as usual", async () => {
+    const { store, keep, projectFiles } = await keptProject();
+    store.dropChanges(sender);
+    const saved = sessionJson();
+    assert.equal(saved.unsaved, false);
+    assert.equal(saved.project.path, projectFile);
+    assert.deepEqual(saved.sections, {});
+    store.closed(sender.id);
+    const answer = await openWithKeptChanges(projectFiles, store)(sender, projectFile);
+    assert.equal(answer.session, undefined, "not brought back");
+    store.pageStarted(sender, "p2");
+    assert.equal(await keep(sender, "p2"), true, "not thrown away for good");
+    assert.equal(sessionJson().unsaved, true);
+  });
+
+  test("Don't save in another window's page leaves the last session alone", async () => {
+    const { store } = await keptProject();
+    store.dropChanges({ id: 2 });
+    assert.equal(sessionJson().unsaved, true);
+  });
+
+  test("samePath: letter case counts on Linux, not on Windows or macOS", () => {
+    assert.equal(samePath("/music/Song.ebee", "/music/song.ebee", "linux"), false);
+    assert.equal(samePath("/music/song.ebee", "/music/./song.ebee", "linux"), true);
+    assert.equal(samePath("C:\\Music\\Song.ebee", "c:\\music\\song.ebee", "win32"), true);
+    assert.equal(samePath("C:\\Music\\Song.ebee", "C:\\Music\\Other.ebee", "win32"), false);
+    assert.equal(samePath("/Users/me/Song.ebee", "/users/me/song.ebee", "darwin"), true);
+  });
+
+  test("keptChangesApply: the project, unsaved, unchanged, its writer gone", () => {
+    const saved = parseSession({
+      format: "earbee-session",
+      version: 1,
+      unsaved: true,
+      media: { path: songFile },
+      project: { path: projectFile, mtimeMs: 5 },
+    });
+    const now = { file: projectFile, mtimeMs: 5, writerGone: true };
+    assert.equal(keptChangesApply(saved, now), true);
+    assert.equal(keptChangesApply(saved, { ...now, file: path.join(music, ".", "work.ebee") }), true, "the same path");
+    assert.equal(keptChangesApply(saved, { ...now, file: path.join(music, "other.ebee") }), false);
+    assert.equal(keptChangesApply(saved, { ...now, mtimeMs: 6 }), false);
+    assert.equal(keptChangesApply(saved, { ...now, writerGone: false }), false);
+    assert.equal(keptChangesApply(saved && { ...saved, unsaved: false }, now), false);
+    assert.equal(keptChangesApply(saved && { ...saved, project: null }, now), false);
+    assert.equal(keptChangesApply(null, now), false);
+  });
+
+  test("another window's session taking this one's place: this one is told; a page's own writes don't", async () => {
+    const displaced = [];
+    const { store, keep } = await keptProject({ onDisplaced: (id) => displaced.push(id) });
+    await keep();
+    assert.deepEqual(displaced, []);
+    store.pageStarted({ id: 2 }, "q1");
+    await keep({ id: 2 }, "q1");
+    assert.deepEqual(displaced, [1]);
+    await keep(sender);
+    assert.deepEqual(displaced, [1, 2]);
+  });
+
+  test("…not a page that's gone", async () => {
+    const displaced = [];
+    const { store, keep } = await keptProject({ onDisplaced: (id) => displaced.push(id) });
+    store.pageStarted(sender, "p2"); // reloaded
+    await keep({ id: 2 }, "q1");
+    assert.deepEqual(displaced, []);
+  });
+
+  test("forgetting it tells the page that kept it", async () => {
+    const displaced = [];
+    const { store } = await keptProject({ onDisplaced: (id) => displaced.push(id) });
+    store.forget();
+    assert.deepEqual(displaced, [1]);
+    assert.equal(store.summary(), null);
   });
 
   test("forgetting it: nothing to offer", async () => {

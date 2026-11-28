@@ -16,6 +16,18 @@
 // A saved project's file is never written here: its unsaved changes are
 // kept in session.json, and reopening opens the project, then puts them
 // back over it. Stems the project already has aren't copied ("project").
+// So it is the project's journal too: opening the project in any other way
+// (File › Open, the recent list) also gets its kept changes (changesFor),
+// when EarBee closed without saving them (a crash, a kill): the file hasn't
+// changed since, and the page that kept them is gone: its window closed,
+// or loaded a new page (a reload, or after the page crashed), or it was an
+// earlier run's. Each page load has its own id (the preload's), sent with
+// each write, and a new page says it has started, so the store knows. While
+// that page is still open, its changes are its own, or were thrown away
+// (Don't save in the page: dropChanges).
+//
+// One window's session is on disk at a time. When another's takes its
+// place, the first is told (`onDisplaced`): what it had kept isn't any more.
 //
 // Closing a window with Don't save throws its changes away here too: a
 // project is offered back as last saved, a song never saved isn't.
@@ -93,13 +105,43 @@ function resolveStemsAudio(sections, resolve) {
 }
 
 /**
+ * Whether the last session's kept changes go over the project at `file`,
+ * opened as anything but Reopen: it is that project, with unsaved changes;
+ * the file is as it was when they were kept (`mtimeMs`, now); and the
+ * window that kept them is gone (`writerGone`).
+ * @param {ReturnType<typeof parseSession>} saved
+ * @param {{ file: string, mtimeMs: number, writerGone: boolean }} now
+ */
+function keptChangesApply(saved, { file, mtimeMs, writerGone }) {
+  if (!saved?.project || !saved.unsaved || !writerGone) return false;
+  return samePath(saved.project.path, file) && saved.project.mtimeMs === mtimeMs;
+}
+
+/**
+ * Whether two paths name the same file on `platform`: on Windows and macOS,
+ * whose disks ignore letter case (as they come), "Song.ebee" and "song.ebee"
+ * are the same. (On a Mac disk set to tell them apart, the times compared as
+ * well keep two such files from being taken for each other.)
+ * @param {string} a
+ * @param {string} b
+ * @param {NodeJS.Platform} [platform]
+ */
+function samePath(a, b, platform = process.platform) {
+  const paths = platform === "win32" ? path.win32 : path.posix;
+  const [first, second] = [paths.resolve(a), paths.resolve(b)];
+  if (platform === "win32" || platform === "darwin") return first.toLowerCase() === second.toLowerCase();
+  return first === second;
+}
+
+/**
  * @param {string} folder Where the last session is kept (userData/last-session).
  * @param {object} options
  * @param {ReturnType<typeof import("./media-files").createMediaFiles>} options.mediaFiles
  * @param {ReturnType<typeof import("./project-files").createProjectFiles>} options.projectFiles
  * @param {() => number} [options.now]
+ * @param {(id: number) => void} [options.onDisplaced] Window `id`'s session was on disk, and another's is now.
  */
-function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }) {
+function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, onDisplaced = () => {} }) {
   const file = path.join(folder, "session.json");
   // Each window's stems file (its name) and where each stem is in it.
   /** @type {Map<number, { file: string, blobs: Record<string, { offset: number, size: number }> }>} */
@@ -117,11 +159,19 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
   // file back to know whether an older copy is left unnamed.
   /** @type {string | null | undefined} */
   let named;
-  // The window whose session session.json is (the last write that landed),
-  // and the windows whose changes were thrown away (Don't save): nothing
-  // more of theirs is kept, not even a write already on its way.
+  // The page whose session session.json is (the last write that landed):
+  // its window and its page load (null: nobody's, or an earlier run's); each
+  // window's page now (pageStarted); and the windows whose changes were
+  // thrown away as they closed (Don't save): nothing more of theirs is
+  // kept, not even a write already on its way.
+  /** @typedef {{ id: number, page: string }} Writer */
+  /** @type {Writer | null} */
   let onDisk = null;
+  /** @type {Map<number, string>} */
+  const pages = new Map();
   const discarded = new Set();
+  // Whether `writer`'s page is the one its window shows now.
+  const isCurrent = (writer) => writer !== null && pages.get(writer.id) === writer.page;
 
   function read() {
     try {
@@ -137,12 +187,13 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
   // held by a virus scanner) fails only for its caller, and the next write
   // still runs.
   let latest = 0;
-  let queue = Promise.resolve();
+  let queue = /** @type {Promise<unknown>} */ (Promise.resolve());
 
   // The main process also serves the song or video to the page, so a write
   // never holds it up: asynchronous, one after the other. Except the last
   // one as a window closes (`final`), done before the app can quit. `owner`:
-  // the window it's the session of (null: none's).
+  // the page it's the session of (null: nobody's). Resolves to whether it
+  // landed (not overtaken by a newer write, nor thrown away).
   function writeFile(data, final, owner) {
     const number = ++latest;
     const text = JSON.stringify(data);
@@ -151,29 +202,115 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
       fs.mkdirSync(folder, { recursive: true });
       fs.writeFileSync(temporary, text);
       fs.renameSync(temporary, file);
-      onDisk = owner;
-      named = data.stems?.file ?? null;
-      return Promise.resolve();
+      landed(owner, data);
+      return Promise.resolve(true);
     }
     const step = queue.then(async () => {
-      if (number !== latest || discarded.has(owner)) return;
+      if (number !== latest || discarded.has(owner?.id)) return false;
       try {
         await fs.promises.mkdir(folder, { recursive: true });
         await fs.promises.writeFile(temporary, text);
         // The check and the rename in one go (renameSync, quick): an
         // asynchronous rename could land after a final write that came
         // meanwhile, and put this older copy over it.
-        if (number === latest && !discarded.has(owner)) {
-          fs.renameSync(temporary, file);
-          onDisk = owner;
-          named = data.stems?.file ?? null;
-        }
+        if (number !== latest || discarded.has(owner?.id)) return false;
+        fs.renameSync(temporary, file);
+        landed(owner, data);
+        return true;
       } finally {
         await fs.promises.rm(temporary, { force: true });
       }
     });
     queue = step.catch(() => {});
     return step;
+  }
+
+  // `owner`'s session is on disk now.
+  function landed(owner, data) {
+    const before = onDisk;
+    onDisk = owner;
+    named = data.stems?.file ?? null;
+    if (before && !(owner && before.id === owner.id && before.page === owner.page)) displaced(before);
+  }
+
+  // What `writer` kept isn't on disk any more: told, if its page is still
+  // open (and not thrown away), so it writes it again at its next change.
+  function displaced(writer) {
+    if (isCurrent(writer) && !discarded.has(writer.id)) onDisplaced(writer.id);
+  }
+
+  // The last session as `saved`, but as last saved: a project with nothing
+  // unsaved, or (a song never saved, a project that has gone) none at all.
+  // For Don't save. `owner`: whose session it is now.
+  function writeAsSaved(saved, owner) {
+    if (!saved?.project) return forgetFile();
+    let mtimeMs;
+    try {
+      mtimeMs = fs.statSync(saved.project.path).mtimeMs;
+    } catch {
+      return forgetFile(); // the project has gone too
+    }
+    writeFile(
+      {
+        format: FORMAT,
+        version: VERSION,
+        savedAt: now(),
+        name: saved.name,
+        unsaved: false,
+        media: saved.media,
+        project: { path: saved.project.path, mtimeMs },
+        sections: {},
+        stems: null,
+      },
+      true,
+      owner,
+    );
+    tidy();
+  }
+
+  // No last session: the page that kept it, if still open, is told.
+  function forgetFile() {
+    fs.rmSync(file, { force: true });
+    named = null;
+    if (onDisk) displaced(onDisk);
+    onDisk = null;
+    tidy();
+  }
+
+  // The stems in this folder that `saved` names, each as a slice to read it
+  // from (null: none, or not all there).
+  function stemsFromFile(saved) {
+    const stemsFile = saved.stems && path.join(folder, saved.stems.file);
+    if (!saved.stems || !stemsFile || !fs.existsSync(stemsFile)) return null;
+    const audio = {};
+    for (const [id, place] of Object.entries(saved.stems.blobs)) {
+      if (!isObject(place) || !Number.isInteger(place.offset) || !Number.isInteger(place.size)) return null;
+      const stem = id.split("/").at(-1) ?? id;
+      audio[stem] = { url: mediaFiles.share(stemsFile, { ...place, name: id }), size: place.size };
+    }
+    return audio;
+  }
+
+  // The stems file `saved` names is `sender`'s from now on (its session
+  // names it again without copying the stems once more).
+  function keepStems(sender, saved) {
+    if (saved.stems && fs.existsSync(path.join(folder, saved.stems.file)))
+      stemsOf.set(sender.id, { file: saved.stems.file, blobs: saved.stems.blobs });
+  }
+
+  // A project's kept changes, for `sender`, which has just opened it
+  // (`opened`, what project-files.js open() answered): `session`, the
+  // sections, their stems named by URL (the project's own, or the copy here),
+  // and `stemsFrom`, where those stems are.
+  function projectChanges(sender, saved, opened) {
+    const projectAudio = opened.sections?.stems?.stems?.audio;
+    const session = resolveStemsAudio(saved.sections, (marker) =>
+      marker === FROM_PROJECT ? (isObject(projectAudio) ? projectAudio : null) : stemsFromFile(saved),
+    );
+    keepStems(sender, saved);
+    const marker = saved.sections?.stems?.stems?.audio;
+    const stemsFrom = marker === FROM_FILE && !stemsOf.has(sender.id) ? null : marker;
+    return { session, stemsFrom: typeof stemsFrom === "string" ? stemsFrom : null };
   }
 
   // Stems files nobody uses any more: not in session.json, not a window's,
@@ -225,10 +362,11 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
      * kept for media the app didn't share (a dropped file with no place on
      * this computer).
      * @param {any} sender
-     * @param {{ mediaUrl: string, sections: Record<string, any>, unsaved: boolean }} request
+     * @param {{ mediaUrl: string, sections: Record<string, any>, unsaved: boolean, page?: string }} request
+     *   `page`: the page load it's from (the preload's id).
      * @param {{ final?: boolean }} [options]
      */
-    async write(sender, { mediaUrl, sections, unsaved }, { final = false } = {}) {
+    async write(sender, { mediaUrl, sections, unsaved, page = "" }, { final = false } = {}) {
       if (discarded.has(sender.id)) return false;
       const source = mediaFiles.lookup(mediaUrl);
       if (!source || !isObject(sections)) return false;
@@ -260,12 +398,12 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
           stems,
         },
         final,
-        sender.id,
+        { id: sender.id, page },
       );
-      await written;
+      const isOnDisk = await written;
       // An older copy of the stems isn't named any more: it goes.
       if (before && before !== stems?.file) tidy();
-      return true;
+      return isOnDisk;
     },
 
     /**
@@ -342,31 +480,30 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
      */
     discard(id) {
       discarded.add(id);
-      if (onDisk !== id) return;
-      const saved = read();
-      if (!saved?.project) return this.forget();
-      let mtimeMs;
-      try {
-        mtimeMs = fs.statSync(saved.project.path).mtimeMs;
-      } catch {
-        return this.forget(); // the project has gone too
-      }
-      writeFile(
-        {
-          format: FORMAT,
-          version: VERSION,
-          savedAt: now(),
-          name: saved.name,
-          unsaved: false,
-          media: saved.media,
-          project: { path: saved.project.path, mtimeMs },
-          sections: {},
-          stems: null,
-        },
-        true,
-        null, // nobody's session now
-      );
-      tidy();
+      if (onDisk?.id !== id) return;
+      writeAsSaved(read(), null); // nobody's session now
+    },
+
+    /**
+     * Don't save in `sender`'s page, as something else opens: what it threw
+     * away isn't offered back, nor brought back when the project opens
+     * again. As discard(), but the window goes on, and its next session is
+     * kept as usual. Only if the last session is that window's.
+     * @param {any} sender
+     */
+    dropChanges(sender) {
+      if (onDisk?.id !== sender.id) return;
+      writeAsSaved(read(), onDisk);
+    },
+
+    /**
+     * A page has started in `sender`'s window (its first, or a reload, after
+     * a crash too), `page` its id: the window's page before it is gone.
+     * @param {any} sender
+     * @param {string} page
+     */
+    pageStarted(sender, page) {
+      pages.set(sender.id, page);
     },
 
     /**
@@ -379,25 +516,6 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
     async open(sender) {
       const saved = read();
       if (!saved) return { ok: false, error: "There's no last session to open." };
-      // The stems in this folder, each as a slice to read it from.
-      const stemsFile = saved.stems && path.join(folder, saved.stems.file);
-      const fromFile = () => {
-        if (!saved.stems || !fs.existsSync(/** @type {string} */ (stemsFile))) return null;
-        const audio = {};
-        for (const [id, place] of Object.entries(saved.stems.blobs)) {
-          if (!isObject(place) || !Number.isInteger(place.offset) || !Number.isInteger(place.size)) return null;
-          const stem = id.split("/").at(-1) ?? id;
-          audio[stem] = {
-            url: mediaFiles.share(/** @type {string} */ (stemsFile), { ...place, name: id }),
-            size: place.size,
-          };
-        }
-        return audio;
-      };
-      const keepStems = () => {
-        if (saved.stems && fs.existsSync(/** @type {string} */ (stemsFile)))
-          stemsOf.set(sender.id, { file: saved.stems.file, blobs: saved.stems.blobs });
-      };
 
       if (saved.project) {
         if (!(await isFile(saved.project.path)))
@@ -405,16 +523,8 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
         const opened = await projectFiles.open(sender, saved.project.path);
         if (!opened.ok) return opened;
         const changedSince = (await fs.promises.stat(saved.project.path)).mtimeMs !== saved.project.mtimeMs;
-        const projectAudio = /** @type {any} */ (opened).sections?.stems?.stems?.audio;
-        const session = changedSince
-          ? {}
-          : resolveStemsAudio(saved.sections, (marker) =>
-              marker === FROM_PROJECT ? (isObject(projectAudio) ? projectAudio : null) : fromFile(),
-            );
-        if (!changedSince) keepStems();
-        const marker = saved.sections?.stems?.stems?.audio;
-        const stemsFrom = changedSince ? null : marker === FROM_FILE && !stemsOf.has(sender.id) ? null : marker;
-        return { ...opened, session, changedSince, stemsFrom: typeof stemsFrom === "string" ? stemsFrom : null };
+        if (changedSince) return { ...opened, session: {}, changedSince, stemsFrom: null };
+        return { ...opened, ...projectChanges(sender, saved, opened), changedSince };
       }
 
       if (!(await isFile(saved.media.path)))
@@ -424,17 +534,38 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
         saved.media.path,
         whole ? {} : { offset: saved.media.offset, size: saved.media.size, name: saved.media.name },
       );
-      keepStems();
-      const sections = resolveStemsAudio(saved.sections, (marker) => (marker === FROM_FILE ? fromFile() : null));
+      keepStems(sender, saved);
+      const sections = resolveStemsAudio(saved.sections, (marker) =>
+        marker === FROM_FILE ? stemsFromFile(saved) : null,
+      );
       const stemsFrom = sections.stems?.stems && saved.sections?.stems?.stems?.audio === FROM_FILE ? FROM_FILE : null;
       return { ok: true, kind: "media", media: { name: saved.media.name, url }, sections, stemsFrom };
     },
 
-    /** Forgets the last session (the offer's ×). */
+    /**
+     * The kept changes of the project `sender` has just opened, other than
+     * by Reopen (`opened`, what project-files.js open() answered): { session,
+     * stemsFrom }, as open() gives them; or null if they don't apply
+     * (keptChangesApply).
+     * @param {any} sender
+     * @param {any} opened
+     */
+    async changesFor(sender, opened) {
+      const saved = read();
+      if (!saved?.project || !opened?.ok || typeof opened.path !== "string") return null;
+      let mtimeMs;
+      try {
+        mtimeMs = (await fs.promises.stat(opened.path)).mtimeMs;
+      } catch {
+        return null;
+      }
+      if (!keptChangesApply(saved, { file: opened.path, mtimeMs, writerGone: !isCurrent(onDisk) })) return null;
+      return projectChanges(sender, saved, opened);
+    },
+
+    /** Forgets the last session (the offer's ×); the page that kept it, if still open, is told. */
     forget() {
-      fs.rmSync(file, { force: true });
-      named = null;
-      tidy();
+      forgetFile();
     },
 
     /** A window has closed: its stems file is no longer its. @param {number} id */
@@ -442,6 +573,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
     // its way, and a window's id is never used again.)
     closed(id) {
       stemsOf.delete(id);
+      pages.delete(id); // what it kept is a page's that's gone
       for (const [token, stems] of writing) {
         if (stems.owner !== id) continue;
         writing.delete(token);
@@ -458,6 +590,28 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now }
 }
 
 /**
+ * Opens a project as `projectFiles.open` does, with the changes the last
+ * session kept of it when they apply (changesFor): for File › Open, a drop
+ * and the recent list (main.js gives it to project-files.js and
+ * recent-files.js, which know nothing of the last session). A failure to
+ * read them only leaves them out.
+ * @param {ReturnType<typeof import("./project-files").createProjectFiles>} projectFiles
+ * @param {ReturnType<typeof createSessionStore>} sessions
+ * @returns {(sender: any, file: string) => Promise<any>}
+ */
+function openWithKeptChanges(projectFiles, sessions) {
+  return async (sender, file) => {
+    const opened = await projectFiles.open(sender, file);
+    if (!opened.ok) return opened;
+    const kept = await sessions.changesFor(sender, opened).catch((error) => {
+      console.warn("Couldn't read the last session's changes:", error);
+      return null;
+    });
+    return kept ? { ...opened, ...kept } : opened;
+  };
+}
+
+/**
  * Answers the preload (see preload.js).
  * @param {import("electron").IpcMain} ipcMain
  * @param {ReturnType<typeof createSessionStore>} sessions
@@ -467,7 +621,9 @@ function handleSessions(ipcMain, sessions) {
     mediaUrl: String(request?.mediaUrl ?? ""),
     sections: isObject(request?.sections) ? request.sections : {},
     unsaved: request?.unsaved === true,
+    page: String(request?.page ?? ""),
   });
+  ipcMain.on("session:page-started", (event, page) => sessions.pageStarted(event.sender, String(page ?? "")));
   const failed = (error) => {
     console.warn("Couldn't keep the session:", error);
     return false;
@@ -482,6 +638,7 @@ function handleSessions(ipcMain, sessions) {
   ipcMain.handle("session:summary", () => sessions.summary());
   ipcMain.handle("session:open", (event) => answer(() => sessions.open(event.sender)));
   ipcMain.handle("session:forget", () => sessions.forget());
+  ipcMain.handle("session:drop-changes", (event) => sessions.dropChanges(event.sender));
   ipcMain.handle("session:stems-begin", (event) =>
     answer(async () => ({ ok: true, token: sessions.beginStems(event.sender) })),
   );
@@ -496,4 +653,14 @@ function handleSessions(ipcMain, sessions) {
   );
 }
 
-module.exports = { createSessionStore, handleSessions, parseSession, resolveStemsAudio, FROM_PROJECT, FROM_FILE };
+module.exports = {
+  createSessionStore,
+  handleSessions,
+  parseSession,
+  resolveStemsAudio,
+  keptChangesApply,
+  samePath,
+  openWithKeptChanges,
+  FROM_PROJECT,
+  FROM_FILE,
+};

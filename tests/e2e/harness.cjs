@@ -119,7 +119,30 @@ async function createHarness() {
   const recentFilesPath = path.join(OUTPUT, "recent-files.json");
   fs.rmSync(recentFilesPath, { force: true });
   const recentFiles = createRecentFiles(recentFilesPath);
-  handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs: stubDialogs, state: projectState, recentFiles });
+  // The last session as main.js keeps it, in a fresh folder each run.
+  const { createSessionStore, handleSessions, openWithKeptChanges } = require(
+    path.join(PROJECT, "electron", "session-store.js"),
+  );
+  const lastSessionFolder = path.join(OUTPUT, "last-session");
+  fs.rmSync(lastSessionFolder, { recursive: true, force: true });
+  const sessions = createSessionStore(lastSessionFolder, {
+    mediaFiles,
+    projectFiles,
+    onDisplaced: (id) =>
+      BrowserWindow.getAllWindows()
+        .map((win) => win.webContents)
+        .find((page) => page.id === id && !page.isDestroyed())
+        ?.send("session:displaced"),
+  });
+  // A project opens with the last session's kept changes, as in main.js.
+  const openProject = openWithKeptChanges(projectFiles, sessions);
+  handleProjects(ipcMain, projectFiles, {
+    mediaFiles,
+    dialogs: stubDialogs,
+    state: projectState,
+    recentFiles,
+    open: openProject,
+  });
   // Closing (guardClose isn't wired here: the window never closes): what the
   // page answers when asked to save, then close. askToClose() asks it, as
   // guardClose does after Save; `closeReplies` records "close" (saved, close
@@ -131,12 +154,8 @@ async function createHarness() {
     mediaFiles,
     projectFiles,
     pages: () => BrowserWindow.getAllWindows().map((win) => win.webContents),
+    open: openProject,
   });
-  // The last session as main.js keeps it, in a fresh folder each run.
-  const { createSessionStore, handleSessions } = require(path.join(PROJECT, "electron", "session-store.js"));
-  const lastSessionFolder = path.join(OUTPUT, "last-session");
-  fs.rmSync(lastSessionFolder, { recursive: true, force: true });
-  const sessions = createSessionStore(lastSessionFolder, { mediaFiles, projectFiles });
   // setStemCopyDelay(ms): each stem kept for the last session takes that
   // much longer, so a test can play, save or open something meanwhile.
   let stemCopyDelay = 0;

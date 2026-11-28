@@ -19,6 +19,14 @@
 //     or "github"), never by a link the page gives.
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+// This page load, for the last session (electron/session-store.js): each
+// write says which page it's from, and a new page (a reload, after a crash
+// too) says it has started, so the store knows when the page that kept the
+// last session is gone. Not something the page itself handles.
+const pageId = crypto.randomUUID();
+ipcRenderer.send("session:page-started", pageId);
+const fromPage = (request) => ({ ...request, page: pageId });
+
 // The path of a File the user chose or dropped; "" if it has none.
 const pathOf = (file) => {
   try {
@@ -194,16 +202,26 @@ contextBridge.exposeInMainWorld("earbee", {
   // The last session (src/features/project/last-session.js,
   // electron/session-store.js): kept as you go, offered on the next start.
   session: {
-    // { mediaUrl, sections, unsaved } → whether it was kept
-    write: (request) => ipcRenderer.invoke("session:write", request),
+    // { mediaUrl, sections, unsaved } → whether it was kept (it landed)
+    write: (request) => ipcRenderer.invoke("session:write", fromPage(request)),
     // The same, as the page goes: done before it returns.
-    writeFinal: (request) => ipcRenderer.sendSync("session:write-final", request),
+    writeFinal: (request) => ipcRenderer.sendSync("session:write-final", fromPage(request)),
     // { name, savedAt, project, unsaved }, or null
     summary: () => ipcRenderer.invoke("session:summary"),
     // { ok: true, kind: "media", media, sections }, or what project.open
     // answers plus { session, changedSince }; or { ok: false, canceled?, error? }
     open: () => ipcRenderer.invoke("session:open"),
     forget: () => ipcRenderer.invoke("session:forget"),
+    // Don't save, in the page: what it kept of the session is thrown away
+    // (a project goes back to as last saved).
+    dropChanges: () => ipcRenderer.invoke("session:drop-changes"),
+    // Calls `callback` when another window's session has taken this one's
+    // place (one last session per computer); returns a function that stops it.
+    onDisplaced(callback) {
+      const listener = () => callback();
+      ipcRenderer.on("session:displaced", listener);
+      return () => ipcRenderer.removeListener("session:displaced", listener);
+    },
     // The stems' bytes, a stem at a time: begin → { ok, token }, add each,
     // end; or abort, which throws away what was written.
     beginStems: () => ipcRenderer.invoke("session:stems-begin"),

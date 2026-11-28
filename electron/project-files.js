@@ -293,8 +293,10 @@ async function answer(work) {
  * @param {ProjectDialogs} options.dialogs
  * @param {Map<number, { dirty: boolean, name: string }>} options.state Each page's unsaved state, by webContents id.
  * @param {ReturnType<typeof import("./recent-files").createRecentFiles>} options.recentFiles A saved project goes on its list.
+ * @param {(sender: any, file: string) => Promise<any>} [options.open] Opens a project: projectFiles.open, or
+ *   that with more (main.js: the last session's kept changes).
  */
-function handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs, state, recentFiles }) {
+function handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs, state, recentFiles, open = projectFiles.open }) {
   ipcMain.handle("project:register-media", async (_event, file) =>
     answer(async () => {
       if (typeof file !== "string" || !path.isAbsolute(file) || !(await isFile(file)))
@@ -302,7 +304,7 @@ function handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs, state, rec
       return { ok: true, url: mediaFiles.share(file) };
     }),
   );
-  ipcMain.handle("project:open", (event, file) => answer(() => projectFiles.open(event.sender, String(file ?? ""))));
+  ipcMain.handle("project:open", (event, file) => answer(() => open(event.sender, String(file ?? ""))));
   ipcMain.handle("project:save", (event, request) =>
     answer(async () => {
       const saved = await projectFiles.save(event.sender, {

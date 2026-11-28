@@ -345,6 +345,86 @@ const near = (a, b) => Math.abs(a - b) <= 40; // window decorations differ betwe
       );
       await waitFor(async () => !(await page.evaluate("document.title")).endsWith(" •"), 3000);
     });
+
+    // A project's journal, through the real main.js: a project (made here,
+    // linking to the song) opened from the recent list, a mark added, the
+    // app killed. On the next start, opening the project from the recent
+    // list (not Reopen) brings the mark back.
+    const projectFile = path.join(profile, "smoke.ebee");
+    fs.writeFileSync(
+      projectFile,
+      JSON.stringify({
+        format: "earbee-project",
+        version: 1,
+        media: {
+          name: path.basename(song),
+          path: song,
+          relativePath: path.basename(song),
+          size: silence.length,
+          duration: 1,
+          embedded: false,
+        },
+        sections: {},
+      }),
+    );
+    fs.writeFileSync(
+      path.join(profile, "recent-files.json"),
+      JSON.stringify({ version: 1, projects: [projectFile], files: [song] }),
+    );
+    const openRecentProject = async (page) => {
+      await waitFor(
+        () =>
+          page.evaluate(
+            `[...document.querySelectorAll("#welcomeRecent .recent-name")].some((n) => n.textContent === "smoke.ebee")`,
+          ),
+        10000,
+      );
+      await page.evaluate(`[...document.querySelectorAll("#welcomeRecent .recent-open")]
+        .find((row) => row.querySelector(".recent-name").textContent === "smoke.ebee").click()`);
+      return waitFor(async () => (await page.evaluate("document.title")).startsWith("EarBee — smoke.ebee"), 10000);
+    };
+    {
+      const app = startApp(profile);
+      try {
+        const page = await connect();
+        check("journal: the project opens from the recent list", await openRecentProject(page));
+        await sleep(500);
+        await page.evaluate(
+          `window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyM", key: "m", bubbles: true }))`,
+        );
+        const keptFile = path.join(profile, "last-session", "session.json");
+        const kept = await waitFor(() => {
+          try {
+            const saved = JSON.parse(fs.readFileSync(keptFile, "utf8"));
+            return saved.project?.path === projectFile && saved.sections.marks.marks.length === 1;
+          } catch {
+            return false;
+          }
+        }, 8000);
+        check("journal: a mark added, kept beside the project", kept);
+        page.close();
+      } finally {
+        app.child.kill("SIGKILL");
+        await Promise.race([app.exited, sleep(5000)]);
+      }
+    }
+    await session(profile, async (page) => {
+      await openRecentProject(page);
+      const back = await waitFor(
+        () => page.evaluate(`document.querySelectorAll("#marksList .mark-row").length === 1`),
+        10000,
+      );
+      check(
+        "journal: after a kill, the project opened from the recent list has the mark back",
+        back && (await page.evaluate("document.title")).endsWith(" •"),
+        await page.evaluate("document.title"),
+      );
+      // Nothing unsaved left, so closing doesn't ask (a native dialog here).
+      await page.evaluate(
+        `import("./src/context.js").then(({ marks, player }) => marks.reset(player.transport.duration))`,
+      );
+      await waitFor(async () => !(await page.evaluate("document.title")).endsWith(" •"), 3000);
+    });
   } catch (error) {
     check("smoke test ran", false, error.stack);
   } finally {

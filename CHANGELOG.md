@@ -43,6 +43,36 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-11-28: Autosave while playing: the last session is the project's journal
+
+- **What:**
+  - With Settings › General › Save projects automatically on, a change made while playing no longer leaves the • on until you pause. About 2 seconds after the change, the • goes: the change is safe on disk, in the last session. The project's file is still written at the next pause, on closing, or before something else opens, as before.
+  - Opening a project in any way (File › Open, a drop, the recent list) after a crash or a kill now brings back the changes the last session kept of it, with the notice "Brought back the changes from your last session." Before, only Reopen on the welcome screen did. They aren't brought back once the project was saved since, after Don't save, nor while the page that kept them is still open. The notice shows only when something was put back.
+- **Why:** the owner: autosave not working while playing looks like a bug. Saving the whole `.ebee` (the stems, and the media if it's inside) while playing is too heavy, but the last session already kept a project's changes beside it while playing. So it was made the project's journal (a write-ahead log), and the `.ebee` save on a pause is the step that writes the journal into the file (compaction).
+- **How:** each part has one job, and the rules are pure functions:
+  - `src/project/unsaved.js` (new): `showsUnsaved`, the rule for the •: dirty, unless the project saves itself, no save by itself has failed, what makes it unsaved is its sections (`keepable`: not a song found somewhere else, which the last session can't keep), and the last session holds exactly what is open.
+  - `last-session.js` announces `journalEvents` "kept" `{ state, complete }` once a write has landed. `state` is the page's dirtying state taken with it; `complete` is false while stems that are open aren't named in it (new ones being prepared or not copied yet). It also announces "displaced" when another window's session takes this one's place (one per computer).
+  - **Which page wrote it:** each page load has its own id, made by the preload (`pageId`), sent with every write. A new page says `session:page-started`. The store keeps each window's current page (`pageStarted`, `closed`). The writer is gone when its window closed or shows another page (a reload, also after a crash), or it was an earlier run's. No ordering race: the new page's preload runs after the old page's last write.
+  - **Don't save in the page** (opening something else) calls `changesThrownAway`: the store's `dropChanges` writes the project as last saved, as the window-closing `discard` does (both use `writeAsSaved`), but the window goes on. Forgetting the last session tells the page that kept it.
+  - `features/project/index.js` keeps `keptState` and asks the rule in `renderTitle`. `session.dirty` still means "the file is behind", for closing and for the last session's `unsaved`. One helper, `openProjectWith`, opens a project with or without kept changes, for Reopen and every other way.
+  - `session-store.js`:
+    - `keptChangesApply` (pure): the same project (`samePath`: letter case ignored on Windows and macOS), unsaved, the same mtime, and the page that wrote it gone.
+    - `changesFor` uses it. `open()`'s project branch is now a shared `projectChanges`.
+    - Writes resolve to whether they landed, and `onDisplaced` tells a window its session was replaced.
+    - `openWithKeptChanges(projectFiles, sessions)` makes the opener. `project-files.js` and `recent-files.js` are given it as `open` (they don't know about the last session), in `main.js` and in the e2e harness.
+- **Where:** `src/project/unsaved.js`, `src/features/project/index.js`, `src/features/project/last-session.js`, `electron/session-store.js`, `electron/project-files.js` (`handleProjects`), `electron/recent-files.js` (`handleRecentFiles`), `electron/main.js`, `electron/preload.js` (the page id, `session.onDisplaced`, `session.dropChanges`), `src/app.js` (comment), `docs/glossary.md`; tests in `tests/unit/unsaved.test.mjs`, `tests/unit/session-store.test.mjs`, `tests/e2e/23-last-session.cjs`, `tests/e2e/24-autosave.cjs`, `tests/e2e/harness.cjs`, `tests/smoke.cjs`.
+- **Verified by:**
+  - `npm run check`; `npm run test:unit` (539 pass);
+  - `TB_TOPICS=16,23,24 npm test` (107 pass, smoke 44).
+  - New checks:
+    - while playing, the file waits and the • goes once the change is kept, then the file is saved on the pause; with autosave off, the • stays while playing;
+    - opening the project through File › Open, then through the recent list, after a reload brings the change back with the notice; Don't save, then the same project again, and a project saved since, open as saved; a project unsaved only because its song was found elsewhere gets no "Brought back";
+    - in the smoke test, with the real `main.js`: a kill, then the project from the recent list has its mark back;
+    - unit tests: the rule; `keptChangesApply`, `samePath`; a reload or crash (a new page), an earlier run, a closed window; a final write alone doesn't make a page gone; `dropChanges`; displacement (not for a page that's gone) and `forget` telling the writer; writes that don't land.
+  - A code review of the first version found eight problems, all fixed before this was committed: a crash then reload lost the kept changes; closing an idle window overwrote another window's journal; forgetting didn't tell the writer; Don't save in the page was brought back later; a relinked-only project counted as kept; the title kept an old failure's •; Windows paths differing in case; the file list in `src/app.js`.
+  - Two checks changed meaning: a change made while a save is going now reads the last session's `unsaved` rather than the •, and the stems check waits for the file rather than the • (the last session can hold the stems first).
+  - Not covered by a test: the • staying while playing with new stems not yet copied (the logic is in `capture()`; an e2e setup for it would be slow); a real renderer crash (the unit test stands in with a new page id); Windows paths on Windows. Not tried by hand in a real window.
+
 ## 2026-11-28: Fixes from a code review
 
 - **What:** eight problems a code review found on `dev`, fixed:

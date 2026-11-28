@@ -119,8 +119,10 @@ function createRecentFiles(file, { max = CONFIG.recent.max } = {}) {
  * @param {ReturnType<typeof import("./media-files").createMediaFiles>} options.mediaFiles
  * @param {ReturnType<typeof import("./project-files").createProjectFiles>} options.projectFiles
  * @param {() => import("electron").WebContents[]} options.pages
+ * @param {(sender: any, file: string) => Promise<any>} [options.open] Opens a project: projectFiles.open, or
+ *   that with more (main.js: the last session's kept changes).
  */
-function handleRecentFiles(ipcMain, recentFiles, { mediaFiles, projectFiles, pages }) {
+function handleRecentFiles(ipcMain, recentFiles, { mediaFiles, projectFiles, pages, open = projectFiles.open }) {
   recentFiles.onChange(() => {
     const lists = recentFiles.list();
     for (const page of pages()) if (!page.isDestroyed()) page.send("recent:changed", lists);
@@ -141,7 +143,7 @@ function handleRecentFiles(ipcMain, recentFiles, { mediaFiles, projectFiles, pag
         const error = `“${path.basename(entry.path)}” isn't in ${path.dirname(entry.path)} any more, so it's off the list.`;
         return { ok: false, error };
       }
-      if (entry.kind === "projects") return projectFiles.open(event.sender, entry.path);
+      if (entry.kind === "projects") return open(event.sender, entry.path);
       return { ok: true, media: { name: path.basename(entry.path), url: mediaFiles.share(entry.path) } };
     }),
   );

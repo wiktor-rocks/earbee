@@ -12,18 +12,23 @@
 // opening something else or closing the window asks first.
 //
 // With Settings › General › Save projects automatically, an open project
-// also saves itself a moment after a change (never while playing): see
-// "Saving by itself", below.
+// also saves itself a moment after a change: see "Saving by itself", below.
+// While playing, its file waits for a pause, but its changes are kept in
+// the last session meanwhile, and once they are, the • goes
+// (src/project/unsaved.js decides).
 //
 // Every session is also kept as you go, as the last session
 // (last-session.js), which the welcome screen offers back on the next
-// start; reopening it is openLastSession, below.
+// start; reopening it is openLastSession, below. For a project it is also
+// its journal: opening the project in any way after a crash brings its kept
+// changes back (openProjectWith, below).
 //
 // Outside Electron (no bridge) media files still open; there is no saving.
 import { CONFIG } from "../../config.js";
 import { hasAudio, marks, player } from "../../context.js";
 import { AppError } from "../../core/errors.js";
 import { isProjectName } from "../../project/format.js";
+import { showsUnsaved } from "../../project/unsaved.js";
 import { dom, guarded, onClick, reportError, showNotice } from "../../ui/dom.js";
 import { getPrefs, onPrefsChange } from "../../ui/prefs.js";
 import { isTextField } from "../../ui/shortcuts.js";
@@ -33,7 +38,14 @@ import { importChapters } from "../marks.js";
 import { stemsStage } from "../stems/index.js";
 import { tuningEvents } from "../tuning.js"; // Tuning (src/features/tuning.js)
 import { isLoading, loadMediaFile, withLoading } from "../open-file.js";
-import { bindLastSession, bridge as lastSession, projectSaved, sessionStarted } from "./last-session.js";
+import {
+  bindLastSession,
+  changesThrownAway,
+  journalEvents,
+  bridge as lastSession,
+  projectSaved,
+  sessionStarted,
+} from "./last-session.js";
 import { SECTIONS } from "./sections.js";
 
 /**
@@ -118,9 +130,18 @@ function restoreProject(saved, duration) {
 
 function renderTitle() {
   const name = session.name ?? session.mediaName;
-  document.title = name ? `EarBee — ${name}${session.dirty ? " •" : ""}` : "EarBee";
-  dom.saveButton.classList.toggle("unsaved", session.dirty);
-  dom.fileMenuButton.classList.toggle("unsaved", session.dirty);
+  const unsaved = showsUnsaved({
+    dirty: session.dirty,
+    savesItself: autosaveOn() && Boolean(session.path),
+    // Only the sections can be kept: not a song found somewhere else.
+    keepable: session.saved !== null,
+    failed: autosaveError !== "",
+    kept: keptState,
+    now: seenState,
+  });
+  document.title = name ? `EarBee — ${name}${unsaved ? " •" : ""}` : "EarBee";
+  dom.saveButton.classList.toggle("unsaved", unsaved);
+  dom.fileMenuButton.classList.toggle("unsaved", unsaved);
 }
 
 // What the last check saw: only a change restarts the autosave's wait (a
@@ -128,13 +149,22 @@ function renderTitle() {
 // put it off). Null after a save or a new session: the next check counts.
 let seenState = null;
 
+// The dirtying state the last session holds in full (last-session.js,
+// "kept"); null: not known to hold what is open. Cleared by a save or a new
+// session, and when another window's session takes its place.
+/** @type {string | null} */
+let keptState = null;
+
 function checkDirty() {
   const state = bridge && hasAudio() ? dirtyingState() : null;
   const dirty = state !== null && (session.saved === null || state !== session.saved);
   const changed = state !== seenState;
   seenState = state;
   if (dirty === session.dirty) {
-    if (dirty && changed) scheduleAutosave(); // a change more: the wait starts again
+    if (dirty && changed) {
+      scheduleAutosave(); // a change more: the wait starts again
+      renderTitle(); // and it isn't kept yet
+    }
     return;
   }
   session.dirty = dirty;
@@ -158,6 +188,7 @@ function scheduleDirtyCheck() {
 function markSaved(state = dirtyingState()) {
   session.saved = state;
   seenState = null;
+  keptState = null;
   checkDirty();
   renderTitle();
 }
@@ -174,9 +205,10 @@ function commitTyping() {
 
 // Settings › General › Save projects automatically: a project (not a song
 // that has never been saved: that takes Save As) saves itself, as Ctrl+S
-// would, CONFIG.project.autosaveDelay after the last change. Not while
-// playing: a save copies the stems (and the media, if it's inside), so it
-// waits for a pause. Nor while a name is being typed, while the stems are
+// would, CONFIG.project.autosaveDelay after the last change. Its file not
+// while playing: a save copies the stems (and the media, if it's inside), so
+// it waits for a pause; meanwhile the last session keeps the changes (its
+// journal), and once it has, the • goes (renderTitle). Nor while a name is being typed, while the stems are
 // being separated (each new part would mean another save), or while any
 // save or the Save As dialog is going: it tries again a moment later.
 // Quietly: the • going away says it's saved. A failure is shown once,
@@ -222,6 +254,7 @@ async function autosaveNow() {
     if (message !== autosaveError) reportError(error);
     autosaveError = message;
     failedState = dirtyingState();
+    renderTitle(); // the file isn't being kept up: the • again
   } finally {
     checkDirty(); // changed meanwhile: again, in a moment
   }
@@ -247,7 +280,9 @@ export async function confirmUnsaved() {
   }
   const choice = await bridge.confirm(session.name ?? "");
   if (choice === "save") return saveProject();
-  return choice === "discard";
+  if (choice !== "discard") return false;
+  await changesThrownAway(); // not brought back later either
+  return true;
 }
 
 /* ---------- Sessions ---------- */
@@ -330,7 +365,9 @@ function restoreChanges(projectSections, sessionSections) {
       ([id, data]) => JSON.stringify(data) !== JSON.stringify(projectSections[id]),
     ),
   );
-  return restoreProject(changed, player.transport.duration);
+  // Changes, as unsaved changes count them (where you were isn't one).
+  const restored = SECTIONS.filter((section) => section.dirties && section.id in changed).length;
+  return { notices: restoreProject(changed, player.transport.duration), restored };
 }
 
 /**
@@ -357,20 +394,42 @@ export async function openLastSession() {
       notify(`Reopened “${opened.media.name}”`);
     });
   }
-  const project =
-    /** @type {OpenedProject & { session: Record<string, any>, changedSince: boolean, stemsFrom: any }} */ (opened);
+  const project = /** @type {OpenedProject & KeptChanges & { changedSince: boolean }} */ (opened);
   return withLoading(project.name, async (signal) => {
-    const notices = await loadProject(project, signal);
+    const { notices } = await openProjectWith(project, signal, project.changedSince ? null : project);
     if (project.changedSince) notices.push(`“${project.name}” was saved since, so it opened as saved.`);
-    else {
-      notices.push(...restoreChanges(project.sections, project.session));
-      const stems = project.session.stems ?? project.sections.stems;
-      sessionStarted({ stems, stemsFrom: project.stemsFrom ?? (project.sections.stems?.stems ? "project" : null) });
-    }
-    checkDirty();
     showNotice(notices.join(" "));
     notify(`Reopened “${project.name}”`);
   });
+}
+
+/**
+ * A project's changes kept in the last session, put back over it
+ * (electron/session-store.js): its sections, and where its stems' bytes are.
+ * @typedef {{ session: Record<string, any>, stemsFrom: "project" | "file" | null }} KeptChanges
+ */
+
+/**
+ * Loads a project, then its kept changes over it, if there are any (null:
+ * none): the one way a project opens, whether reopened from the welcome
+ * screen or opened any other way. Answers the notices to show, and how
+ * many changes it put back.
+ * @param {OpenedProject} project
+ * @param {AbortSignal} signal
+ * @param {KeptChanges | null} kept
+ */
+async function openProjectWith(project, signal, kept) {
+  const notices = await loadProject(project, signal);
+  let restored = 0;
+  if (kept) {
+    const changes = restoreChanges(project.sections, kept.session);
+    notices.push(...changes.notices);
+    restored = changes.restored;
+    const stems = kept.session.stems ?? project.sections.stems;
+    sessionStarted({ stems, stemsFrom: kept.stemsFrom ?? (project.sections.stems?.stems ? "project" : null) });
+  }
+  checkDirty();
+  return { notices, restored };
 }
 
 /**
@@ -409,9 +468,14 @@ async function showOpenedProject(opened) {
     if (opened.error) throw new AppError(opened.error);
     return;
   }
-  const project = /** @type {OpenedProject} */ (opened);
+  // With its changes from the last session, if EarBee closed without
+  // saving them (a crash, a kill) and the file hasn't changed since.
+  const project = /** @type {OpenedProject & Partial<KeptChanges>} */ (opened);
+  const kept = project.session ? { session: project.session, stemsFrom: project.stemsFrom ?? null } : null;
   return withLoading(project.name, async (signal) => {
-    showNotice((await loadProject(project, signal)).join(" "));
+    const { notices, restored } = await openProjectWith(project, signal, kept);
+    if (restored > 0) notices.push("Brought back the changes from your last session.");
+    showNotice(notices.join(" "));
     notify(`Opened “${project.name}”`);
   });
 }
@@ -480,10 +544,12 @@ async function writeNow(where, { quiet = false }) {
     embedded: result.embedded,
     linkable: result.linkable,
   });
+  // Saved: a failure from before would be news again (cleared first:
+  // markSaved draws the title).
+  autosaveError = "";
+  failedState = null;
   markSaved(state);
   projectSaved();
-  autosaveError = ""; // saved: a failure from before would be news again
-  failedState = null;
   if (!quiet) notify("Project saved", result.path);
   return true;
 }
@@ -561,7 +627,19 @@ export function bindProject() {
   beatEvents.on("found", scheduleDirtyCheck);
   tuningEvents.on("applied", scheduleDirtyCheck); // Tuning (src/features/tuning.js)
   // Saving by itself: turned on (with unsaved changes), or playback stopped.
-  onPrefsChange("general", () => scheduleAutosave());
+  onPrefsChange("general", () => {
+    scheduleAutosave();
+    renderTitle(); // saving itself or not: whether being kept is enough
+  });
+  // The last session holds what is open (or doesn't any more).
+  journalEvents.on("kept", ({ state, complete }) => {
+    keptState = complete ? state : null;
+    renderTitle();
+  });
+  journalEvents.on("displaced", () => {
+    keptState = null;
+    renderTitle();
+  });
   player.transport.on("state", () => scheduleAutosave());
 
   // The window is closing and the user chose Save.
@@ -590,7 +668,11 @@ export function bindProject() {
   );
 
   return bindLastSession({
-    session: () => ({ mediaUrl: session.mediaUrl, unsaved: session.dirty }),
+    session: () => ({
+      mediaUrl: session.mediaUrl,
+      unsaved: session.dirty,
+      state: bridge && hasAudio() ? dirtyingState() : null,
+    }),
     open: openLastSession,
   });
 }

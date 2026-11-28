@@ -71,7 +71,7 @@ const { handleRendererCrash, handleSystem } = require("./system");
 const { createPrefsStore, createThemeView, handlePrefs } = require("./prefs-store");
 const { createProjectFiles, guardClose, handleProjects } = require("./project-files");
 const { createRecentFiles, handleRecentFiles } = require("./recent-files");
-const { createSessionStore, handleSessions } = require("./session-store");
+const { createSessionStore, handleSessions, openWithKeptChanges } = require("./session-store");
 const { handleSplash, loadWindowState, rememberWindowState, showAfterSplash } = require("./windows");
 const { allowVideoWindow, handleVideoWindows } = require("./windows"); // Video window (src/features/video-window/)
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
@@ -331,13 +331,27 @@ app.whenReady().then(() => {
   mediaFiles.handle(protocol);
   const projectFiles = createProjectFiles({ mediaFiles, dialogs: projectDialogs, appVersion: app.getVersion() });
   const recentFiles = createRecentFiles(path.join(userData, "recent-files.json"));
-  handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs: projectDialogs, state: projectState, recentFiles });
-  handleRecentFiles(ipcMain, recentFiles, {
+  const pages = () => [...mainWindows].map((win) => win.webContents);
+  sessions = createSessionStore(path.join(userData, "last-session"), {
     mediaFiles,
     projectFiles,
-    pages: () => [...mainWindows].map((win) => win.webContents),
+    // Its session isn't the last one any more: what it kept, it hasn't.
+    onDisplaced: (id) =>
+      pages()
+        .find((page) => page.id === id && !page.isDestroyed())
+        ?.send("session:displaced"),
   });
-  sessions = createSessionStore(path.join(userData, "last-session"), { mediaFiles, projectFiles });
+  // A project opens with the changes the last session kept of it, if
+  // EarBee closed without saving them (session-store.js).
+  const openProject = openWithKeptChanges(projectFiles, sessions);
+  handleProjects(ipcMain, projectFiles, {
+    mediaFiles,
+    dialogs: projectDialogs,
+    state: projectState,
+    recentFiles,
+    open: openProject,
+  });
+  handleRecentFiles(ipcMain, recentFiles, { mediaFiles, projectFiles, pages, open: openProject });
   // An earlier run's stems copies nothing names any more, a day old, go
   // now, not only after the next change. (Not younger ones: `npm start`
   // beside the installed EarBee uses the same folder, lock or not.)

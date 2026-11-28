@@ -52,9 +52,13 @@
  *              title and are asked about before they'd be lost. The
  *              session is also kept as you go, as the last session
  *              (features/project/last-session.js, electron/session-store.js),
- *              which the welcome screen offers back on the next start.
- *              With Settings › General › Save projects automatically, an
- *              open project saves itself (never while playing).
+ *              which the welcome screen offers back on the next start; for
+ *              a project it is also its journal: opening the project in any
+ *              way after a crash brings its kept changes back. With
+ *              Settings › General › Save projects automatically, an open
+ *              project saves itself; its file waits while playing, but its
+ *              changes are kept in the last session meanwhile, and then
+ *              the • goes (the rule: src/project/unsaved.js).
  *   stems      The song split into its instruments on demand, by the stem
  *              model in the main process (electron/stems/), then mixed
  *              into Signalsmith's input with a volume, solo and mute each
@@ -110,7 +114,8 @@
  *   marks/         What a mark is, its saved form, and the store
  *                  (index.js); pure
  *   project/       What a project file is (format.js): its header, version
- *                  and media; pure, shared with the main process
+ *                  and media; pure, shared with the main process. And
+ *                  whether the • shows (unsaved.js; pure)
  *   config.js      CONFIG: every tunable number
  *   audio/         engine.js, transport.js, decoder.js (+ decode-worker.js),
  *                  beat-input.js (+ beat-worker.js: the beat model's input,

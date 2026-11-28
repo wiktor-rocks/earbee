@@ -372,4 +372,85 @@ module.exports = async function (h) {
     }),
   );
   memory.available = null;
+
+  /* ---------- The project's journal: however the project is opened ---------- */
+
+  // A project with a change kept in the last session, opened after a
+  // restart through File › Open (not Reopen): the change comes back.
+  const message = () => js(`__message()?.text ?? ""`);
+  const journal = path.join(folder, "journal.ebee");
+  projectDialogs.confirm = "discard";
+  await open(song("journal.wav"));
+  await ensurePaused();
+  projectDialogs.save = journal;
+  await js(`saveAsButton.click()`);
+  await sleep(150);
+  await js(`saveModeLink.click(); saveForm.requestSubmit()`);
+  for (let i = 0; i < 50 && (await unsaved()); i++) await sleep(100);
+  await click(2);
+  key("M");
+  await autosaved();
+  const journaled = await state();
+  await welcomeAgain();
+  await open(journal);
+  check(
+    "last session: the project opened itself (File › Open) after a restart, with its kept changes and a notice",
+    JSON.stringify(await state()) === JSON.stringify(journaled) &&
+      (await markCount()) === 1 &&
+      (await unsaved()) &&
+      /Brought back the changes from your last session/.test(await message()),
+    JSON.stringify({ journaled, now: await state(), message: await message() }),
+  );
+
+  // Don't save, then the same project again, in the window that kept them:
+  // thrown away, so it opens as saved.
+  await open(journal);
+  check(
+    "…Don't save, then the same project again: as saved",
+    (await markCount()) === 0 && !(await unsaved()) && !/Brought back/.test(await message()),
+    JSON.stringify({ marks: await markCount(), title: await title(), message: await message() }),
+  );
+
+  // From the recent list on the welcome screen: the same.
+  await click(3);
+  key("M");
+  await autosaved();
+  await welcomeAgain();
+  await js(`[...welcomeRecentLists.querySelectorAll(".recent-open")]
+    .find((row) => row.querySelector(".recent-name").textContent === "journal.ebee").click()`);
+  await idle();
+  check(
+    "…from the recent list too",
+    (await markCount()) === 1 && (await unsaved()) && /Brought back/.test(await message()),
+    JSON.stringify({ marks: await markCount(), title: await title(), message: await message() }),
+  );
+
+  // Saved since (another EarBee): opens as saved.
+  await welcomeAgain();
+  const newer = new Date(Date.now() + 5000);
+  fs.utimesSync(journal, newer, newer);
+  await open(journal);
+  check(
+    "…but not once the project was saved since",
+    (await markCount()) === 0 && !(await unsaved()) && !/Brought back/.test(await message()),
+    JSON.stringify({ marks: await markCount(), title: await title(), message: await message() }),
+  );
+
+  // Unsaved only because its song was found somewhere else: nothing the
+  // last session can bring back, so no notice saying it did.
+  const moved = path.join(folder, "journal-moved.wav");
+  fs.renameSync(path.join(folder, "journal.wav"), moved);
+  projectDialogs.locate = moved;
+  await welcomeAgain();
+  await open(journal);
+  const relinked = { unsaved: await unsaved(), message: await message() };
+  await autosaved();
+  await welcomeAgain();
+  await open(journal);
+  check(
+    "…and a project unsaved only because its song was found elsewhere: no “Brought back”",
+    relinked.unsaved && /Found/.test(relinked.message) && !/Brought back/.test(await message()),
+    JSON.stringify({ relinked, then: await message() }),
+  );
+  projectDialogs.locate = null;
 };
