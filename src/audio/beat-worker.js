@@ -40,7 +40,6 @@
 //          first sample, as the player counts
 // or at any point ← { type: "error", kind, message }, kind as in decode-worker.js
 import {
-  AudioSampleSink,
   IsobmffInputFormat,
   Mp3InputFormat,
   WaveInputFormat,
@@ -48,7 +47,7 @@ import {
 import { CONFIG } from "../config.js";
 import { createWindowSpectrogram, framesFor, windowSource } from "../core/beat-this.js";
 import { createOnsetDetector, detectBeats } from "../core/beats.js";
-import { DecodeError, openTrack } from "./open-track.js";
+import { DecodeError, eachMono, openTrack } from "./open-track.js";
 
 const scope = /** @type {any} */ (self);
 
@@ -58,45 +57,6 @@ let opened = null; // the track (open-track.js), and its `frames`
 // (measured with MP3, AAC in MP4 and WAV; Opus in WebM and Vorbis in Ogg
 // were 1–3 ms off, AAC in Matroska up to 0.7 ms).
 const EXACT_FORMATS = [Mp3InputFormat, IsobmffInputFormat, WaveInputFormat];
-
-// Calls `each(mono, at)` with the track's samples mixed to mono, in
-// chunks, from input sample `from` (by the timestamps; decoding starts
-// `preRoll` seconds earlier, so the decoder has warmed up) until at least
-// `to` (Infinity: the end); `at` is the chunk's first sample. Mixed as the
-// beat finders always have: each channel / channels.
-async function eachMono({ track, first, sampleRate }, from, to, preRoll, each) {
-  const start = from === 0 ? first : Math.max(first, first + from / sampleRate - preRoll);
-  const end = Number.isFinite(to) ? first + to / sampleRate + 0.1 : undefined; // a little past: whole chunks
-  let plane = new Float32Array(0);
-  let mono = new Float32Array(0);
-  let at = -1; // the input sample the next chunk starts with, once started
-  for await (const sample of new AudioSampleSink(track).samples(start, end)) {
-    try {
-      const frames = sample.numberOfFrames;
-      let skip = 0;
-      if (at < 0) {
-        // Warming up: drop what comes before `from`.
-        const position = Math.round((sample.timestamp - first) * sampleRate);
-        if (position + frames <= from) continue;
-        skip = Math.max(0, from - position);
-        at = position + skip;
-      }
-      const count = frames - skip;
-      if (plane.length < count) [plane, mono] = [new Float32Array(count), new Float32Array(count)];
-      const channels = sample.numberOfChannels;
-      mono.fill(0, 0, count);
-      for (let c = 0; c < channels; c++) {
-        sample.copyTo(plane, { planeIndex: c, format: "f32-planar", frameOffset: skip, frameCount: count });
-        for (let i = 0; i < count; i++) mono[i] += plane[i] / channels;
-      }
-      each(mono.subarray(0, count), at);
-      at += count;
-    } finally {
-      sample.close();
-    }
-    if (at >= to) break; // also stops the decoder
-  }
-}
 
 async function open(media) {
   const track = await openTrack(media);

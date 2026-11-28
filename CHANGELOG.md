@@ -43,6 +43,35 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-11-28: Tune the song to your A
+
+- **What:** the Pitch section has a **Tune** button, with "A = [440] Hz" beside it, and the key `T` does the same:
+  - Tune measures how far the whole song's notes sit from A = 440 Hz (a second or two for a song), then sets **Fine** so the song plays at the A in the box. Semitones isn't touched, so a shift you've set stays.
+  - A notification says where the song was and what Fine is now, e.g. "“Song” is at about A = 446.1 Hz, 24 cents sharp. Tuned to A = 440 Hz: Fine is now -24 ct."
+  - While it measures, the button shows a turning ring and the percent; a second click (or `T`) stops it and nothing changes.
+  - What was measured is kept for the open song, so another A (432, 442…) applies at once. A new file forgets it.
+  - The A is your instrument's, so it's remembered between runs (not saved in projects); it's kept to 400–480 Hz. Enter in the box tunes. An A more than half a semitone from 440 (e.g. 415) tunes to its nearest notes, as Fine only reaches ±50 cents.
+  - A song with too few clear notes (drums, speech, noise) says so ("Couldn't tell the tuning…") and changes nothing.
+- **Why:** in 0.4.0's scope (the owner, 2026-11-20): "Tune the track to A440 automatically (or any other value), so that you don't have to do it by ear." The owner chose (2026-11-28) a button on demand, the A in a box beside it, and the whole song measured; and asked for it to be self-contained, like the other features.
+- **How:** the measuring is pure (`src/core/tuning.js`, its header explains it):
+  1. spectra of about 0.19 s (8192 samples at 44.1/48 kHz), every half that, Hann-windowed (`createSpectrum` from `core/fft.js`);
+  2. each frame's 8 strongest peaks between 100 and 2500 Hz, above −26 dB of its loudest, in frames above −60 dB, each placed between the bins by Grandke's formula for a Hann window (exact for a sine: the unit tests found a parabola on the log magnitudes up to 0.9 cent off at 110 Hz);
+  3. each peak's distance from its nearest note at A = 440 Hz (−50 … 50 cents, a circle) into a histogram of 0.1 cent, weighted by the square root of its loudness;
+  4. the smoothed histogram's highest point, refined by the circular mean within 8 cents of it. Taking the highest point, not the mean of everything, keeps the 5th and 7th harmonics (14 and 31 cents flat of equal temperament) from pulling it. The 3rd harmonic (2 cents sharp) still pulls it about half a cent, which Fine's whole cents don't show;
+  5. no answer when the weight is spread round the circle (under 0.2 of it together) or with fewer than 100 peaks.
+  - The Fine setting is `1200·log2(A/440) − offset`, wrapped into −50 … 50 and rounded (`correctionCents`).
+  - The worker (`src/audio/tuning-worker.js`) decodes the file again, as the beat finder does (the player's samples are on the audio thread), and feeds the meter. One worker, off the page's main thread.
+  - `eachMono` (reading a track as mono, in chunks) moved, unchanged, from `beat-worker.js` to `open-track.js`, so both workers use it.
+  - Self-contained: everything outside its three files is marked "Tuning (", and `CONFIG.tuning.enabled` off removes the button, the box and `T`.
+  - **Known limit:** a song that is only a voice with wide vibrato (an a cappella singer) can come out towards one side of the vibrato. Steady instruments under it measure right (the unit tests have a singer with ±40 cents of vibrato over a bass).
+- **Where:** `src/core/tuning.js`, `src/audio/tuning-worker.js`, `src/features/tuning.js` (new); `src/audio/open-track.js` (`eachMono`), `src/audio/beat-worker.js`; `CONFIG.tuning` in `src/config.js`; `#tuneRow` in `index.html`; `.tune-row` in `style.css` (Sound dock); `resetTuning` in `src/features/open-file.js`; `bindTuning` and the `T` entry in `SHORTCUTS` in `src/app.js` (and its header); `docs/glossary.md` ("Tune", "reference A"); `tests/unit/tuning.test.mjs`, `tests/e2e/25-tuning.cjs`, the fixture `sharp-tune.wav` (`tests/make-fixtures.sh`, `tests/launch.cjs`, `tests/run.cjs`).
+- **Verified by:**
+  - 15 new unit tests: notes at 0, +23, −37, +12.5 and ±49 cents (within 1 cent), at 48 kHz, quiet, a singer with vibrato over a bass; noise, silence and half a second give no answer; the Fine setting for 440, 432, 442, 446 → 442, and 415.
+  - New end-to-end topic 25 (8 checks): a 440 Hz tone leaves Fine at 0; `T` on a song at A = 446 Hz sets Fine to −24 and keeps Semitones at +2; 450 Hz then applies at once (+15); Enter with 999 keeps the box to 480 (+27); a new file measures again; a second click stops it with nothing changed. Its screenshot (`tests/output/tuning.png`) shows the row under the two knobs.
+  - Real songs, decoded with ffmpeg (each in 1–2.5 s): the halves of a song agreed (8.2 and 7.9 cents); a copy shifted by a known amount with ffmpeg measured where expected (9.3 for 9.2; distorted guitars 41.0 for 44.2). No reference tool (librosa) was at hand to compare the absolute values.
+  - `npm run check`; `npm run test:unit` (519 pass); `TB_TOPICS=01,20,25 npm test` (85 pass, smoke 39); topic 20 because the beat worker now imports `eachMono`.
+  - Not checked: by ear against an instrument, and smoothness while tuning a long song as it plays, in a real window (`npm start`).
+
 ## 2026-11-27: A flaky check: the minimap wheel waits for playback to start
 
 - **What:** the end-to-end checks "wheel on the minimap scrolls, doesn't zoom" and "minimap wheel pauses following" (topic 06) now wheel the minimap once playback has really started, instead of after a fixed 250 ms. Nothing in the app changed.

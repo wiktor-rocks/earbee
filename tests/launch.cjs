@@ -37,6 +37,7 @@ const needed = [
   "clicks.wav",
   "bars.wav",
   "rotated.mp4",
+  "sharp-tune.wav", // Tuning (src/features/tuning.js)
 ];
 
 if (!needed.every((name) => fs.existsSync(path.join(fixtures, name)))) {

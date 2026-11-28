@@ -581,6 +581,16 @@
                   <output id="centValue" class="knob-value">+0 ct</output>
                 </div>
               </div>
+              <!-- Tuning (src/features/tuning.js): Tune measures the song's
+                   tuning and sets Fine so it plays at the A beside it. -->
+              <div id="tuneRow" class="tune-row">
+                <button id="tune" class="small tune-button" type="button">Tune</button>
+                <label class="tune-reference">
+                  A =
+                  <input id="tuneReference" type="number" inputmode="decimal" aria-label="The A to tune to, in hertz" />
+                  Hz
+                </label>
+              </div>
             </div>
 
             <!-- The Mixer: the volume and balance, then the stems. -->

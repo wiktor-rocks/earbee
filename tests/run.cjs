@@ -64,6 +64,7 @@ const TOPICS = [
   "22-recent.cjs", // Recent files (src/features/recent.js)
   "23-last-session.cjs", // The last session (src/features/project/last-session.js)
   "24-autosave.cjs", // Save projects automatically (features/project/index.js)
+  "25-tuning.cjs", // Tuning (src/features/tuning.js)
 ];
 
 prepare();

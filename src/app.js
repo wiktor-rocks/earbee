@@ -95,7 +95,9 @@
  *                  levels, splitting and joining a parallel decode),
  *                  notification-log (the log's entries and its copied
  *                  text), bug-report (where Report a bug sends: the
- *                  email and GitHub links; the main process opens them)
+ *                  email and GitHub links; the main process opens them),
+ *                  tuning (measuring a song's tuning, and the Fine that
+ *                  brings it to another A)
  *   themes/        Colour themes: palettes.js (every theme) and index.js
  *                  (the pure logic, the marks' colours); independent of
  *                  everything else (the main process uses it too)
@@ -113,8 +115,9 @@
  *   audio/         engine.js, transport.js, decoder.js (+ decode-worker.js),
  *                  beat-input.js (+ beat-worker.js: the beat model's input,
  *                  window by window, and the simple beat finder's answer),
- *                  open-track.js (opening a file's audio track, for both
- *                  workers)
+ *                  tuning-worker.js (measuring a song's tuning, for
+ *                  features/tuning.js), open-track.js (opening a file's
+ *                  audio track and reading it as mono, for the workers)
  *   video/         view.js (the picture, the page side), video-worker.js (its
  *                  decoding and drawing, off the page's thread), proxy.js
  *                  (low-res copy for seeking), proxy-plan.js (where that
@@ -181,7 +184,11 @@
  *                  song split into its instruments by the stem model in
  *                  the main process, electron/stems/: index.js, its
  *                  worker.js and stems.css; self-contained, its wiring
- *                  marked "Stems (", off with CONFIG.stems.enabled)
+ *                  marked "Stems (", off with CONFIG.stems.enabled),
+ *                  tuning.js (the Pitch section's Tune button and T:
+ *                  the song's tuning measured, Fine set to the A beside
+ *                  it; wiring marked "Tuning (", off with
+ *                  CONFIG.tuning.enabled)
  *   app.js         This file: creates and wires the components, the
  *                  SHORTCUTS table, start()
  *   vendor/        Signalsmith Stretch, patched to read across several
@@ -295,6 +302,10 @@
  *                             electron/stems/model-file.js. Turn them off:
  *                             CONFIG.stems.enabled (everything marked
  *                             "Stems (" goes quiet).
+ *   Tuning                    The A's range and how it measures: CONFIG.tuning
+ *                             (core/tuning.js explains each number). Turn
+ *                             it off: CONFIG.tuning.enabled (everything
+ *                             marked "Tuning (" goes quiet).
  *   A new feature             A file in features/ with a bind…() function,
  *                             called from start() below.
  *   Any change                Run `npm run check` and `npm test` (unit tests
@@ -310,6 +321,7 @@
  * ===================================================================== */
 
 import { createAudioEngine } from "./audio/engine.js";
+import { CONFIG } from "./config.js";
 import { createTransport } from "./audio/transport.js";
 import { player, settings, totalSemitones } from "./context.js";
 import { bindDownloads } from "./features/download.js";
@@ -339,6 +351,7 @@ import { bindVideoZoom, resetVideoZoom, videoZoomChanged, zoomVideoIn, zoomVideo
 import { beatsAction, bindBeats, isBeatMenuOpen, snapForDrag, toggleBeatClick } from "./features/beats.js";
 import { bindVideoWindow, toggleVideoWindow, videoPictureChanged } from "./features/video-window/index.js"; // Video window (src/features/video-window/)
 import { bindStems } from "./features/stems/index.js"; // Stems (src/features/stems/)
+import { bindTuning, tune } from "./features/tuning.js"; // Tuning (src/features/tuning.js)
 import { bindFileDrop, bindFileInput, bindLoadCancel, isLoading } from "./features/open-file.js";
 import { bindProject, isSaveDialogOpen, openFile, saveProject, saveProjectAs } from "./features/project/index.js";
 import { bindSettings, isSettingsOpen } from "./features/settings.js";
@@ -553,6 +566,18 @@ const SHORTCUTS = [
     repeat: true,
     down: () => nudgeSpeed(1),
   },
+  // Tuning (src/features/tuning.js)
+  ...(CONFIG.tuning.enabled
+    ? [
+        {
+          group: "Playback",
+          codes: ["KeyT"],
+          keys: ["T"],
+          description: "Tune to the A beside Tune (sets Fine); while measuring: stop",
+          down: tune,
+        },
+      ]
+    : []),
   {
     group: "Moving around",
     codes: ["ArrowLeft"],
@@ -771,6 +796,7 @@ function start() {
   bindReportBug();
   bindMarks();
   bindBeats();
+  bindTuning(); // Tuning (src/features/tuning.js)
   bindContextMenu(); // the right-click menu; each feature adds its items (addContextMenu)
   bindLayout();
   bindBigVideo(); // Big video (src/features/big-video.js)

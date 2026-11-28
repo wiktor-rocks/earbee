@@ -17,6 +17,27 @@ export const CONFIG = {
   semitones: { min: -12, max: 12, step: 1, initial: 0 },
   cents: { min: -50, max: 50, step: 1, initial: 0 },
 
+  // Tuning (src/features/tuning.js): the Pitch section's Tune button
+  // measures the song's tuning (core/tuning.js, which explains each
+  // number) and sets Fine so it plays at the reference A next to it.
+  // Off: the button and the box are removed.
+  tuning: {
+    enabled: true,
+    reference: { min: 400, max: 480, step: 0.1, initial: 440 }, // Hz, the A tuned to
+    frameSeconds: 0.186, // each spectrum's length: 8192 samples at 44.1 and 48 kHz
+    band: { low: 100, high: 2500 }, // Hz, where the peaks are looked for
+    peaksPerFrame: 8,
+    peakFloor: 0.05, // a peak counts from this share of the frame's loudest (−26 dB)
+    silence: 0.001, // a frame whose loudest peak is quieter (−60 dB) is skipped
+    smoothCents: 3,
+    refineCents: 8,
+    // Clear enough to answer: this much of the weight together (0 … 1),
+    // from at least this many peaks (about 10 s of a single clear note).
+    minStrength: 0.2,
+    minPeaks: 100,
+    startTimeoutMs: 30_000, // a worker that hasn't opened the file by then has failed
+  },
+
   // The knobs in the dock (ui/knob.js), for every setting above and the
   // EQ bands. `travel`: pixels of drag from one end of the range to the
   // other at the Knob sensitivity setting's 100 % (speed: about 0.004× a

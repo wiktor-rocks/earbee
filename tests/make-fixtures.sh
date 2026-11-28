@@ -30,6 +30,8 @@
 #                 1 of each bar, every 2 s), over a chord that changes every
 #                 bar (e2e/20-beats.cjs; the same recipe as the model's test
 #                 clip, scripts/export-beat-model.py)
+#   sharp-tune.wav  10 s, four notes with harmonics (A3, C4, E4, A4), tuned
+#                 to A = 446 Hz: 23.4 cents sharp (e2e/25-tuning.cjs)
 #   rotated.mp4   4 s, 640x360 VP9 + Opus in MP4, marked rotated by 90°
 #                 (as phones record): it shows 360x640, portrait; zooming
 #                 into it (e2e/08-video.cjs)
@@ -89,5 +91,11 @@ note() { echo "0.04*sin(2*PI*if(eq($bar\,0)\,$1\,if(eq($bar\,1)\,$2\,if(eq($bar\
 ffmpeg -v error -y -f lavfi \
   -i "aevalsrc=if($accent\,0.6*sin(2*PI*2000*$p)\,0.35*sin(2*PI*1000*$p))*exp(-60*$p)+$accent*0.5*sin(2*PI*60*$p)*exp(-12*$p)+$(note 220 174.61 261.63 196)+$(note 261.63 220 329.63 246.94)+$(note 329.63 261.63 392 293.66):s=44100:d=20" \
   -c:a pcm_s16le bars.wav
+
+# Tuning (src/features/tuning.js): A = 446 Hz, each note with two harmonics.
+f="if(lt(t\,2.5)\,223\,if(lt(t\,5)\,265.193\,if(lt(t\,7.5)\,334.123\,446)))"
+ffmpeg -v error -y -f lavfi \
+  -i "aevalsrc=0.3*sin(2*PI*$f*t)+0.15*sin(4*PI*$f*t)+0.1*sin(6*PI*$f*t):s=44100:d=10" \
+  -c:a pcm_s16le sharp-tune.wav
 
 echo "Test fixtures written to $(pwd)"
