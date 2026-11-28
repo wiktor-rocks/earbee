@@ -84,7 +84,10 @@ export const CONFIG = {
 
   // Step sizes (seconds) for ← / → and the step buttons; ↑ / ↓ pick one.
   // Holding ← / → repeats the step, which makes it a rewind / fast-forward.
-  step: { sizes: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10], initial: 1 },
+  // While playing, a beat or bar step back within `chainMs` of the one
+  // before goes back from the beat that one landed on, so they add up
+  // (features/playback.js).
+  step: { sizes: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10], initial: 1, chainMs: 1000 },
 
   loop: {
     // Shortest A–B loop; a Shift+drag shorter than this is a plain click.

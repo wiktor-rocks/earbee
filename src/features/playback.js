@@ -34,12 +34,42 @@ export function stop(event) {
 export const togglePlay = (event) => (player.transport.playing ? pause(event) : play());
 // Moves the cursor one step (settings.stepSize) back or forward: by
 // seconds, or to the previous or next beat or downbeat.
+//
+// While playing, beat or bar steps back in a row (each within
+// CONFIG.step.chainMs of the one before) go back from the beat the one
+// before landed on, not from where playback has carried the cursor since:
+// from there, the previous beat would be that same one again. Anything else
+// that moves the cursor (a click, a loop wrapping round), or a pause, ends
+// the run. (Steps in seconds go back from where the cursor is.)
+/** @type {{ landed: number, at: number } | null} */
+let stepsBack = null;
+let stepping = false; // the jump the step's own seek makes doesn't end the run
+
 function step(direction) {
-  const { position } = player.transport;
+  const { transport } = player;
   const { stepSize } = settings;
-  if (stepSize === "beat") player.transport.seek(beatStep(beats.times, position, direction, beatLength()));
-  else if (stepSize === "bar") player.transport.seek(beatStep(beats.bars, position, direction, barLength()));
-  else player.transport.seek(position + direction * stepSize);
+  const byBeats = stepSize === "beat" || stepSize === "bar";
+  const inRun =
+    byBeats &&
+    direction < 0 &&
+    transport.playing &&
+    stepsBack &&
+    performance.now() - stepsBack.at < CONFIG.step.chainMs;
+  const from = inRun ? stepsBack.landed : transport.position;
+  const to =
+    stepSize === "beat"
+      ? beatStep(beats.times, from, direction, beatLength())
+      : stepSize === "bar"
+        ? beatStep(beats.bars, from, direction, barLength())
+        : from + direction * stepSize;
+  stepping = true;
+  try {
+    transport.seek(to);
+  } finally {
+    stepping = false;
+  }
+  stepsBack =
+    byBeats && direction < 0 && transport.playing ? { landed: transport.position, at: performance.now() } : null;
 }
 export const stepBack = () => step(-1);
 export const stepForward = () => step(1);
@@ -146,6 +176,7 @@ export function bindPlayback() {
   // Where Space plays from next (see replayOrPause): where playback
   // last started, or where it was last moved to.
   player.transport.on("state", (state) => {
+    stepsBack = null; // a run of steps back is while playing, without a break
     if (state === "playing") returnPoint = player.transport.position;
     else if (state === "stopped" || state === "ready") returnPoint = 0;
     showStartPoint();
@@ -156,6 +187,7 @@ export function bindPlayback() {
   // A loop wrap-around isn't a move of yours: the start point stays where
   // you started (it used to creep by a few ms on every wrap).
   player.transport.on("jump", (time, { wrapped = false } = {}) => {
+    if (!stepping) stepsBack = null; // moved by something else: a new run
     if (wrapped) return;
     returnPoint = time;
     showStartPoint();

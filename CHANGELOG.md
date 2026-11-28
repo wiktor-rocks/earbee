@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-11-28: Beat and bar steps back while playing go back a beat each
+
+- **What:** with the step set to "1 beat" or "1 bar" (offered once the beats are found), pressing ← (or the step-back button) several times while playing now goes back a beat (or bar) each time. Before, it kept landing on the same beat unless you pressed very quickly. Steps in seconds, steps forward, and stepping while paused are as before.
+- **Why:** the owner: while playing, the playhead was very hard to move back with the beat and bar steps; it only moved if pressed rapidly. A step back goes to the last beat more than 30 ms before the cursor. While playing, the cursor had moved on past the beat it had just landed on by the next press, so the "previous beat" was that same beat again. (The owner said steps in seconds don't need changing.)
+- **How:** `step()` remembers the beat a beat or bar step back landed on while playing, and when (`stepsBack`). The next one within `CONFIG.step.chainMs` (1000 ms) goes back from that beat. Any other jump (a click, a loop wrapping round) or a change of state (pause, stop) ends the run. The step's own seek is told apart by a `stepping` flag around it.
+- **Where:** `src/features/playback.js` (`step`, `bindPlayback`), `src/config.js` (`step.chainMs`), `tests/e2e/20-beats.cjs`.
+- **Verified by:** `npm run check`; `npm run test:unit` (539 pass); `TB_TOPICS=03,05,20 npm test` (144 pass, smoke 44). The new check plays from 6.1 s on `bars.wav` (a beat every 0.5 s), then presses ← three times 0.3 s apart. It lands on 6.25, 5.75 and 5.25 (before the fix: 6.25 each time). Not tried by hand in a real window.
+
 ## 2026-11-28: Autosave while playing: the last session is the project's journal
 
 - **What:**

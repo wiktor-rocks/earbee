@@ -103,6 +103,25 @@ module.exports = async function (h) {
   await sleep(100);
   p = await pos();
   check("← ← go back two beats", near(p, 4.75), p);
+  // While playing, steps back in a row go back a beat each: from the beat
+  // the one before landed on (playback has carried the cursor past it, and
+  // from there the previous beat would be that same one again).
+  await click(6.1);
+  key("Space");
+  await sleep(300);
+  const landings = [];
+  for (let i = 0; i < 3; i++) {
+    key("Left");
+    await sleep(30);
+    landings.push(await pos());
+    if (i < 2) await sleep(270);
+  }
+  await ensurePaused();
+  check(
+    "while playing, ← ← ← go back a beat each",
+    near(landings[0], 6.25, 0.08) && near(landings[1], 5.75, 0.08) && near(landings[2], 5.25, 0.08),
+    JSON.stringify(landings),
+  );
 
   key("Down");
   await sleep(50);
