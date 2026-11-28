@@ -224,9 +224,10 @@ describe("the layout section", () => {
 });
 
 describe("the downloads section", () => {
-  test("defaults: the usual folder, audio, chapters as marks, searching YouTube, 1080p", () => {
+  test("defaults: the usual folder, every download kept, audio, chapters as marks, searching YouTube, 1080p", () => {
     assert.deepEqual(defaultsOf(getSection("downloads")), {
       folder: null,
+      keep: true,
       kind: "audio",
       chapters: true,
       searchSource: "youtube",

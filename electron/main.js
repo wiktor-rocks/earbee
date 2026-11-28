@@ -72,6 +72,7 @@ const { createPrefsStore, createThemeView, handlePrefs } = require("./prefs-stor
 const { createProjectFiles, guardClose, handleProjects } = require("./project-files");
 const { createRecentFiles, handleRecentFiles } = require("./recent-files");
 const { createSessionStore, handleSessions, openWithKeptChanges } = require("./session-store");
+const { createUnsavedDownloads } = require("./unsaved-downloads");
 const { handleSplash, loadWindowState, rememberWindowState, showAfterSplash } = require("./windows");
 const { allowVideoWindow, handleVideoWindows } = require("./windows"); // Video window (src/features/video-window/)
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
@@ -344,18 +345,29 @@ app.whenReady().then(() => {
   // A project opens with the changes the last session kept of it, if
   // EarBee closed without saving them (session-store.js).
   const openProject = openWithKeptChanges(projectFiles, sessions);
+  // Downloads not saved in a project, with Settings › Downloads › Keep
+  // every download off (unsaved-downloads.js): listed as they finish, and
+  // deleted at the next start, unless a saved project links to them.
+  const unsavedDownloads = createUnsavedDownloads(path.join(userData, "unsaved-downloads.json"), {
+    keepAll: () => prefsStore.get("downloads")?.keep !== false,
+  });
+  app.on("will-quit", () => unsavedDownloads.leave()); // no longer one of the EarBees running
   handleProjects(ipcMain, projectFiles, {
     mediaFiles,
     dialogs: projectDialogs,
     state: projectState,
     recentFiles,
     open: openProject,
+    mediaKept: unsavedDownloads.kept,
   });
   handleRecentFiles(ipcMain, recentFiles, { mediaFiles, projectFiles, pages, open: openProject });
   // An earlier run's stems copies nothing names any more, a day old, go
   // now, not only after the next change. (Not younger ones: `npm start`
   // beside the installed EarBee uses the same folder, lock or not.)
   sessions.tidy();
+  // The last start's unsaved downloads go now, but the last session's (and
+  // the newest; nothing while another EarBee uses this settings folder).
+  unsavedDownloads.tidy({ spare: [sessions.mediaPath()], removed: (file) => recentFiles.forget(file) });
   handleSessions(ipcMain, sessions);
   handleDownloads(ipcMain, {
     binDir: path.join(userData, "bin"),
@@ -363,6 +375,7 @@ app.whenReady().then(() => {
     prefs: () => /** @type {{ folder: string | null, maxHeight: number }} */ (prefsStore.get("downloads")),
     fetch: net.fetch, // follows the system's proxy settings
     share: mediaFiles.share,
+    onDownloaded: unsavedDownloads.downloaded,
     // A search result, in the browser (no browser: just a warning).
     openExternal: (url) => shell.openExternal(url).catch((error) => console.warn("Couldn't open the link:", error)),
   });

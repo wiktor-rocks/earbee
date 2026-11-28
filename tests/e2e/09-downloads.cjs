@@ -20,7 +20,10 @@ module.exports = async function (h) {
     prefsStore,
     externalOpens,
     toasts,
+    projectDialogs,
+    unsavedDownloads,
     DOWNLOADS,
+    OUTPUT,
   } = h;
 
   {
@@ -461,5 +464,68 @@ module.exports = async function (h) {
       JSON.stringify(workDirs()) === JSON.stringify(workDirsBefore),
       JSON.stringify(workDirs()),
     );
+
+    // Settings › Downloads › Keep every download: on at first, so nothing
+    // is listed; off, a download is listed (electron/unsaved-downloads.js,
+    // deleted at the next start: tests/unit/unsaved-downloads.test.mjs and
+    // the smoke test), until a project saved linking to it keeps it.
+    await js(`document.getElementById("settingsButton").click()`);
+    await sleep(200);
+    await js(`document.getElementById("settings-tab-downloads").click()`);
+    await sleep(100);
+    const keepShown = await js(
+      `document.querySelector('#settings-downloads [data-key="keep"] input[type="checkbox"]')?.checked === true`,
+    );
+    await js(`document.getElementById("settings-tab-general").click()`); // Settings opens where it was left
+    key("Escape");
+    await sleep(200);
+    const setKeep = (on) =>
+      js(`import("./src/ui/prefs.js").then(({ setPref }) => setPref("downloads", "keep", ${on}))`);
+    await download("https://fake.test/song", "audio");
+    await waitIdle();
+    const listedWhileKept = unsavedDownloads.list().length;
+    await setKeep(false);
+    // Into a fresh folder: in the usual one, the same song is already there
+    // (every fake download has one name), and a download replacing a file
+    // isn't listed.
+    const freshFolder = path.join(OUTPUT, "downloads-not-kept");
+    fs.rmSync(freshFolder, { recursive: true, force: true });
+    prefsStore.set("downloads", "folder", freshFolder); // (the page can't name a folder)
+    await sleep(200);
+    await download("https://fake.test/song", "audio");
+    await waitIdle();
+    const listed = unsavedDownloads.list();
+    const keptProject = path.join(OUTPUT, "kept-download.ebee");
+    fs.rmSync(keptProject, { force: true });
+    projectDialogs.save = keptProject;
+    await js(`saveAsButton.click()`);
+    await sleep(150);
+    await js(`saveModeLink.click(); saveForm.requestSubmit()`);
+    for (let i = 0; i < 50 && !fs.existsSync(keptProject); i++) await sleep(100);
+    await sleep(300);
+    check(
+      "Keep every download: on at first, nothing listed; off, a download is listed until a linked project keeps it",
+      keepShown &&
+        listedWhileKept === 0 &&
+        listed.length === 1 &&
+        listed[0].startsWith(freshFolder) &&
+        fs.existsSync(keptProject) &&
+        unsavedDownloads.list().length === 0,
+      JSON.stringify({ keepShown, listedWhileKept, listed, after: unsavedDownloads.list() }),
+    );
+    // The same song again (the setting still off): it replaces the file the
+    // project links to, so it isn't listed.
+    projectDialogs.confirm = "discard";
+    await download("https://fake.test/song", "audio");
+    await waitIdle();
+    check(
+      "…and the same song downloaded again isn't listed (a project links to it)",
+      unsavedDownloads.list().length === 0,
+      JSON.stringify(unsavedDownloads.list()),
+    );
+    await setKeep(true);
+    prefsStore.set("downloads", "folder", null);
+    await download("https://fake.test/song", "video"); // back to the video, for the topics after
+    await waitIdle();
   }
 };

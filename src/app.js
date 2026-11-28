@@ -83,7 +83,9 @@
  *   instead of a link search YouTube or SoundCloud (features/download.js; the
  *   sites in src/search/sources.js), also through yt-dlp in the main
  *   process, which fetches the results' pictures too: the page never
- *   touches the network.
+ *   touches the network. With Settings › Downloads › Keep every download
+ *   off, a download no saved project links to is deleted at the next start
+ *   (electron/unsaved-downloads.js).
  *
  * FILES (src/), in layers: a file imports only from layers above it in
  * this list, never below (enforced by `npm run lint`)

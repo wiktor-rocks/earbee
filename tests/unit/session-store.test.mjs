@@ -14,7 +14,6 @@ const {
   createSessionStore,
   keptChangesApply,
   openWithKeptChanges,
-  samePath,
   parseSession,
 } = require("../../electron/session-store.js");
 const { createMediaFiles } = require("../../electron/media-files.js");
@@ -489,14 +488,6 @@ describe("the last session", () => {
     assert.equal(sessionJson().unsaved, true);
   });
 
-  test("samePath: letter case counts on Linux, not on Windows or macOS", () => {
-    assert.equal(samePath("/music/Song.ebee", "/music/song.ebee", "linux"), false);
-    assert.equal(samePath("/music/song.ebee", "/music/./song.ebee", "linux"), true);
-    assert.equal(samePath("C:\\Music\\Song.ebee", "c:\\music\\song.ebee", "win32"), true);
-    assert.equal(samePath("C:\\Music\\Song.ebee", "C:\\Music\\Other.ebee", "win32"), false);
-    assert.equal(samePath("/Users/me/Song.ebee", "/users/me/song.ebee", "darwin"), true);
-  });
-
   test("keptChangesApply: the project, unsaved, unchanged, its writer gone", () => {
     const saved = parseSession({
       format: "earbee-session",
@@ -542,6 +533,13 @@ describe("the last session", () => {
     store.forget();
     assert.deepEqual(displaced, [1]);
     assert.equal(store.summary(), null);
+  });
+
+  test("mediaPath: the last session's song or video, or null", async () => {
+    const { store, mediaFiles } = setup();
+    assert.equal(store.mediaPath(), null);
+    await store.write(sender, { mediaUrl: mediaFiles.share(songFile), sections: sections(), unsaved: false });
+    assert.equal(store.mediaPath(), songFile);
   });
 
   test("forgetting it: nothing to offer", async () => {

@@ -84,6 +84,13 @@ async function createHarness() {
       ? new Response(PIXEL, { headers: { "content-type": "image/png" } })
       : new Response(null, { status: 404 });
   const externalOpens = [];
+  // Unsaved downloads as main.js keeps them, in a fresh file each run.
+  const { createUnsavedDownloads } = require(path.join(PROJECT, "electron", "unsaved-downloads.js"));
+  const unsavedDownloadsFile = path.join(OUTPUT, "unsaved-downloads.json");
+  fs.rmSync(unsavedDownloadsFile, { force: true });
+  const unsavedDownloads = createUnsavedDownloads(unsavedDownloadsFile, {
+    keepAll: () => prefsStore.get("downloads")?.keep !== false,
+  });
   require(path.join(PROJECT, "electron", "downloader.js")).handleDownloads(ipcMain, {
     fetch: fakeFetch,
     openExternal: (url) => externalOpens.push(url),
@@ -92,6 +99,7 @@ async function createHarness() {
     prefs: () => prefsStore.get("downloads"),
     ytDlp: path.join(TESTS, "fake-yt-dlp.cjs"),
     share: mediaFiles.share,
+    onDownloaded: unsavedDownloads.downloaded,
   });
   // Project files as main.js handles them, with stand-in dialogs: each
   // answers what `projectDialogs` holds (save/locate: a path or null;
@@ -142,6 +150,7 @@ async function createHarness() {
     state: projectState,
     recentFiles,
     open: openProject,
+    mediaKept: unsavedDownloads.kept,
   });
   // Closing (guardClose isn't wired here: the window never closes): what the
   // page answers when asked to save, then close. askToClose() asks it, as
@@ -453,6 +462,7 @@ async function createHarness() {
     recentFilesPath,
     sessions, // the last session (electron/session-store.js)
     lastSessionFolder,
+    unsavedDownloads,
     setStemDelay: (ms) => (stemDelay = ms), // Stems: each segment this much slower
     setSaveDelay: (ms) => (saveDelay = ms), // each project save this much slower
     setStemCopyDelay: (ms) => (stemCopyDelay = ms), // each stem kept for the last session this much slower

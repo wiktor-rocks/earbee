@@ -4,7 +4,7 @@ EarBee is an Electron app for transcribing music. You open a song or a video, sl
 
 **Files**
 
-- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `system.js` and `preload.js` (the page's bridge to them).
+- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `system.js` and `preload.js` (the page's bridge to them).
 - `src/`: the page, as ES modules in layers. `core/`, `themes/`, `search/` → `prefs/`, `marks/`, `project/` → `config.js` → `audio/`, `video/`, `waveform.js`, `timeline.js` → `context.js` → `ui/` → `features/` → `app.js`.
 - `index.html` and `style.css`: the page and its look.
 - `assets/`: the logo and icons; `scripts/make-images.py` makes them from the source image.
@@ -42,6 +42,36 @@ The architecture overview, the file map and a list of where to make common chang
 | `tests/run.cjs` (one sequence)           | `tests/run.cjs` + `tests/e2e/`                                                           |
 
 ---
+
+## 2026-11-28: Downloads not saved in a project can go: "Keep every download"
+
+- **What:** a new setting, Settings › Downloads › "Keep every download", on at first (as before). Off, a song or video downloaded then that no saved project links to is deleted the next time EarBee starts. A deleted download comes off the recent list too. To keep a download, save a project that links to it. A project with the media inside has its own copy, so its download still goes. Never deleted:
+  - earlier downloads (made with the setting on), and any file EarBee didn't download;
+  - a download that replaced a file already there (the same song again), and a file a saved project linked to, even downloaded again later;
+  - anything listed, once the setting is turned back on (the list is emptied);
+  - at a start, the last session's song or video (so "Pick up where you left off" still works) and the newest download (a crash before the last session was written could leave it not yet the last session's); both go at a later start;
+  - anything, while another EarBee uses the same settings folder (`npm start` beside the installed one).
+- **Why:** the owner downloads a lot, and the files piled up in the downloads folder even when they never meant to keep the project. The owner's calls: at the next start (not at once, so a crash or a quit can still be picked up), on at first, and in 0.4.0.
+- **How:** each part knows only its own job:
+  - `electron/unsaved-downloads.js` (new) keeps `{ files, kept, runs }` in `unsaved-downloads.json` in the settings folder. It's written only when it changed, to a temporary file then renamed, and removed when empty.
+    - `downloaded(file, { replaced })` lists a download unless the setting is on (then it takes it off), it replaced a file, or it's on `kept`.
+    - `kept(file)` moves one to `kept` (the newest 500).
+    - `tidy({ spare, removed })` at startup registers this EarBee in `runs` and drops ones that have gone (`process.kill(pid, 0)`). With the setting on, it empties the list; while another EarBee runs, it deletes nothing; otherwise it deletes all but the spared and the newest. Only plain files; a missing one just comes off the list; one that can't be deleted stays, for next time.
+    - `leave()`, on `will-quit`, takes this EarBee off `runs`.
+  - `electron/paths.js` (new): `pathKey` and `samePath` (moved from `session-store.js`), so paths compare as the system does (letter case on Windows and macOS) everywhere.
+  - The downloader's `join()` says whether it replaced a file (`replaced`).
+  - `handleDownloads` (`electron/downloader.js`) takes `onDownloaded`, and `handleProjects` (`electron/project-files.js`) takes `mediaKept`. A project saved linking to its media calls it, with the media looked up before the save (put inside, it's the project after).
+  - New: `sessions.mediaPath()` (the last session's file) and `recentFiles.forget(file)`. `main.js` joins them, and so does the e2e harness.
+- **Where:** `electron/unsaved-downloads.js`, `electron/paths.js`, `electron/main.js`, `electron/downloader.js`, `electron/project-files.js`, `electron/session-store.js`, `electron/recent-files.js`, `src/prefs/index.js` (`downloads.keep`), `src/app.js` (comment), `docs/glossary.md`; tests in `tests/unit/unsaved-downloads.test.mjs`, `tests/unit/paths.test.mjs`, `tests/unit/recent-files.test.mjs`, `tests/unit/session-store.test.mjs`, `tests/unit/prefs.test.mjs`, `tests/e2e/09-downloads.cjs`, `tests/e2e/harness.cjs`, `tests/smoke.cjs`.
+- **Verified by:**
+  - `npm run check`; `npm run test:unit` (552 pass, 1 skipped: Windows-only);
+  - `TB_TOPICS=03,09,13 npm test` (192 pass, smoke 48).
+  - New checks:
+    - unit: listed only with the setting off; `kept`; a replaced file and a kept one aren't listed (even downloaded anew); the setting back on keeps everything; `tidy` spares the last session's file and the newest, drops missing ones, never touches a folder, deletes nothing while another EarBee runs (and drops one that crashed); no write when nothing changed, no file left when empty; `pathKey`, `samePath`; `forget`; `mediaPath`;
+    - topic 09: the setting shows, on; a download isn't listed while it's on, is listed once it's off, comes off once a linked project is saved, and isn't listed again when downloaded once more;
+    - the smoke test, with the real `main.js`: at a start, the listed download is deleted and off the recent list, the last session's song and the newest stay, and the EarBee is off `runs` once it quits.
+  - A code review found six problems in the first version, all fixed before it was committed: a song downloaded again after being saved in a project could be deleted; turning the setting back on didn't keep the listed ones; paths compared differently in places; a crash right after a download could lose it; an `npm start` beside the installed EarBee could delete a download it had open; the list was written at every start.
+  - Not covered: Windows and macOS letter case for real (the unit test for it runs only on Windows); symlinked folders and junctions aren't resolved. Not tried by hand in a real window.
 
 ## 2026-11-28: Beat and bar steps back while playing go back a beat each
 

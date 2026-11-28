@@ -250,8 +250,9 @@ const layoutSection = defineSection({
   ],
 });
 
-// Settings › Downloads: where downloaded files go, and what the From
-// YouTube dialog downloads, and where it searches. electron/downloader.js reads them for each
+// Settings › Downloads: where downloaded files go, whether they're kept
+// when not saved in a project, and what the From YouTube dialog downloads,
+// and where it searches. electron/downloader.js reads them for each
 // download; features/download.js starts the dialog on `kind`.
 // The video qualities offered (Settings › Downloads, the From YouTube
 // dialog); the main process accepts only these (electron/downloader.js).
@@ -269,6 +270,15 @@ const downloadsSection = defineSection({
       label: "Save downloads in",
       help: "Downloaded songs and videos are saved here, then opened.",
       default: null, // ~/Downloads/EarBee (the main process knows where that is)
+    },
+    {
+      // Off: electron/unsaved-downloads.js lists each download, and deletes
+      // it at the next start unless a saved project links to it.
+      key: "keep",
+      type: "boolean",
+      label: "Keep every download",
+      help: "Off: a song or video you download and don't save in a project is deleted the next time EarBee starts (the one you were last working on stays, for Pick up where you left off). Save a project with it to keep it. Turning this off doesn't touch earlier downloads, and turning it back on keeps the ones waiting to go.",
+      default: true,
     },
     {
       key: "kind",

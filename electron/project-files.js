@@ -295,8 +295,13 @@ async function answer(work) {
  * @param {ReturnType<typeof import("./recent-files").createRecentFiles>} options.recentFiles A saved project goes on its list.
  * @param {(sender: any, file: string) => Promise<any>} [options.open] Opens a project: projectFiles.open, or
  *   that with more (main.js: the last session's kept changes).
+ * @param {(file: string) => void} [options.mediaKept] A project saved linking to the media at `file`.
  */
-function handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs, state, recentFiles, open = projectFiles.open }) {
+function handleProjects(
+  ipcMain,
+  projectFiles,
+  { mediaFiles, dialogs, state, recentFiles, open = projectFiles.open, mediaKept = () => {} },
+) {
   ipcMain.handle("project:register-media", async (_event, file) =>
     answer(async () => {
       if (typeof file !== "string" || !path.isAbsolute(file) || !(await isFile(file)))
@@ -307,6 +312,8 @@ function handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs, state, rec
   ipcMain.handle("project:open", (event, file) => answer(() => open(event.sender, String(file ?? ""))));
   ipcMain.handle("project:save", (event, request) =>
     answer(async () => {
+      // The media as it is before the save (put inside, it's the project after).
+      const source = mediaFiles.lookup(String(request?.mediaUrl ?? ""));
       const saved = await projectFiles.save(event.sender, {
         file: typeof request?.file === "string" && path.isAbsolute(request.file) ? request.file : null,
         mediaUrl: String(request?.mediaUrl ?? ""),
@@ -315,6 +322,8 @@ function handleProjects(ipcMain, projectFiles, { mediaFiles, dialogs, state, rec
         sections: request?.sections && typeof request.sections === "object" ? request.sections : {},
       });
       if (saved.ok) recentFiles.add("projects", saved.path);
+      // A project links to it now: kept (main.js: an unsaved download no more).
+      if (saved.ok && !saved.embedded && source) mediaKept(source.path);
       return saved;
     }),
   );

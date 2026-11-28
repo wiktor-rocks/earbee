@@ -425,6 +425,49 @@ const near = (a, b) => Math.abs(a - b) <= 40; // window decorations differ betwe
       );
       await waitFor(async () => !(await page.evaluate("document.title")).endsWith(" •"), 3000);
     });
+
+    // Unsaved downloads, through the real main.js: at a start, the listed
+    // ones go (and off the recent list), but the last session's song and
+    // the newest download stay; quitting, this EarBee is no longer listed
+    // as running.
+    const unsavedList = path.join(profile, "unsaved-downloads.json");
+    const extra = path.join(profile, "unsaved download.m4a");
+    const newest = path.join(profile, "newest download.m4a");
+    fs.writeFileSync(extra, "not really a song");
+    fs.writeFileSync(newest, "not really a song");
+    fs.writeFileSync(unsavedList, JSON.stringify({ version: 1, files: [song, extra, newest], kept: [], runs: [] }));
+    // With Settings › Downloads › Keep every download off (on, the start
+    // would only empty the list).
+    const prefsFile = path.join(profile, "prefs.json");
+    const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : { version: 2 };
+    fs.writeFileSync(prefsFile, JSON.stringify({ ...prefs, downloads: { ...prefs.downloads, keep: false } }));
+    fs.writeFileSync(
+      path.join(profile, "recent-files.json"),
+      JSON.stringify({ version: 1, projects: [projectFile], files: [extra, song] }),
+    );
+    await session(profile, async (page) => {
+      await waitFor(() => page.evaluate(`!!document.querySelector("#welcomeRecent .recent-open")`), 10000);
+      const listedNames = await page.evaluate(
+        `[...document.querySelectorAll("#welcomeRecent .recent-name")].map((name) => name.textContent)`,
+      );
+      const left = JSON.parse(fs.readFileSync(unsavedList, "utf8"));
+      check(
+        "unsaved downloads: at a start, the listed one goes, off the recent list; the last session's song and the newest stay",
+        !fs.existsSync(extra) &&
+          fs.existsSync(song) &&
+          fs.existsSync(newest) &&
+          !listedNames.includes(path.basename(extra)) &&
+          JSON.stringify(left.files) === JSON.stringify([song, newest]) &&
+          left.runs.length === 1,
+        JSON.stringify({ extra: fs.existsSync(extra), song: fs.existsSync(song), listedNames, left }),
+      );
+    });
+    const afterQuit = fs.existsSync(unsavedList) ? JSON.parse(fs.readFileSync(unsavedList, "utf8")) : { runs: [] };
+    check(
+      "…and once it quits, it's no longer listed as running",
+      afterQuit.runs.length === 0,
+      JSON.stringify(afterQuit),
+    );
   } catch (error) {
     check("smoke test ran", false, error.stack);
   } finally {

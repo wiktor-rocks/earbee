@@ -41,6 +41,7 @@ const fs = require("fs");
 const path = require("path");
 const project = require("../src/project/format.js");
 const { answer, isFile } = require("./project-files");
+const { samePath } = require("./paths");
 
 const FORMAT = "earbee-session";
 const VERSION = 1;
@@ -115,22 +116,6 @@ function resolveStemsAudio(sections, resolve) {
 function keptChangesApply(saved, { file, mtimeMs, writerGone }) {
   if (!saved?.project || !saved.unsaved || !writerGone) return false;
   return samePath(saved.project.path, file) && saved.project.mtimeMs === mtimeMs;
-}
-
-/**
- * Whether two paths name the same file on `platform`: on Windows and macOS,
- * whose disks ignore letter case (as they come), "Song.ebee" and "song.ebee"
- * are the same. (On a Mac disk set to tell them apart, the times compared as
- * well keep two such files from being taken for each other.)
- * @param {string} a
- * @param {string} b
- * @param {NodeJS.Platform} [platform]
- */
-function samePath(a, b, platform = process.platform) {
-  const paths = platform === "win32" ? path.win32 : path.posix;
-  const [first, second] = [paths.resolve(a), paths.resolve(b)];
-  if (platform === "win32" || platform === "darwin") return first.toLowerCase() === second.toLowerCase();
-  return first === second;
 }
 
 /**
@@ -563,6 +548,11 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
       return projectChanges(sender, saved, opened);
     },
 
+    /** The last session's song or video (its file), or null. */
+    mediaPath() {
+      return read()?.media?.path ?? null;
+    },
+
     /** Forgets the last session (the offer's ×); the page that kept it, if still open, is told. */
     forget() {
       forgetFile();
@@ -659,7 +649,6 @@ module.exports = {
   parseSession,
   resolveStemsAudio,
   keptChangesApply,
-  samePath,
   openWithKeptChanges,
   FROM_PROJECT,
   FROM_FILE,

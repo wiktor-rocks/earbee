@@ -102,6 +102,18 @@ function createRecentFiles(file, { max = CONFIG.recent.max } = {}) {
       write({ projects: without(lists.projects), files: without(lists.files) });
     },
 
+    /**
+     * Takes the file at `file` off both lists (an unsaved download deleted:
+     * electron/unsaved-downloads.js).
+     * @param {string} file
+     */
+    forget(file) {
+      const lists = read();
+      const without = (list) => list.filter((item) => item !== file);
+      if (lists.projects.includes(file) || lists.files.includes(file))
+        write({ projects: without(lists.projects), files: without(lists.files) });
+    },
+
     clear: () => write(EMPTY),
 
     /** Calls `listener` after every change here. @param {() => void} listener */

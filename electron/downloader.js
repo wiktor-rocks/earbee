@@ -350,6 +350,8 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
   /* ---------- Joining ---------- */
 
   // Copies every track of `inputs` into one file, without re-encoding.
+  // Answers the file, and whether it replaced one already there (the same
+  // song or video downloaded again: unsaved-downloads.js leaves it alone).
   async function join(inputs, title, id, isVideo, folder) {
     const mb = require("mediabunny");
     const opened = inputs.map((file) => new mb.Input({ source: new mb.FilePathSource(file), formats: mb.ALL_FORMATS }));
@@ -404,8 +406,9 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
         fs.rmSync(partial, { force: true });
         throw error;
       }
+      const replaced = fs.existsSync(target);
       fs.renameSync(partial, target);
-      return target;
+      return { target, replaced };
     } finally {
       for (const input of opened) input.dispose();
     }
@@ -533,7 +536,8 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
       if (!files.length) throw new DownloadError("The download produced no file.");
 
       onProgress({ stage: "join" });
-      return { file: await join(files, title, id, kind === "video", folder ?? saveDir), chapters, height };
+      const { target, replaced } = await join(files, title, id, kind === "video", folder ?? saveDir);
+      return { file: target, replaced, chapters, height };
     } finally {
       current = null;
       fs.rmSync(work, { recursive: true, force: true });
@@ -650,9 +654,10 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
  * the file from disk in pieces, as it does a file the user opens.
  * @param {import("electron").IpcMain} ipcMain
  * @param {Parameters<typeof createDownloader>[0] & { share: (file: string) => string,
- *   openExternal: (url: string) => unknown }} options The system browser (shell.openExternal), for search results.
+ *   openExternal: (url: string) => unknown, onDownloaded?: (file: string, details: { replaced: boolean }) => void }} options The system
+ *   browser (shell.openExternal), for search results; `onDownloaded`, told of each file downloaded.
  */
-function handleDownloads(ipcMain, { share, openExternal, ...options }) {
+function handleDownloads(ipcMain, { share, openExternal, onDownloaded = () => {}, ...options }) {
   const downloader = createDownloader(options);
 
   ipcMain.handle("download:start", async (event, url, kind, maxHeight) => {
@@ -660,7 +665,8 @@ function handleDownloads(ipcMain, { share, openExternal, ...options }) {
       if (!event.sender.isDestroyed()) event.sender.send("download:progress", progress);
     };
     try {
-      const { file, chapters, height } = await downloader.download(url, kind, send, { maxHeight });
+      const { file, replaced, chapters, height } = await downloader.download(url, kind, send, { maxHeight });
+      onDownloaded(file, { replaced }); // (main.js: an unsaved download, maybe)
       return { ok: true, name: path.basename(file), path: file, url: share(file), chapters, height };
     } catch (error) {
       if (!(error instanceof DownloadError)) console.error("Download failed:", error);

@@ -79,6 +79,17 @@ describe("the recent files", () => {
     assert.equal(recent.find(newest.id), null);
   });
 
+  test("forgetting a file takes it off the lists, and leaves the rest", () => {
+    const recent = createRecentFiles(listFile);
+    recent.add("files", song("a.mp3"));
+    recent.add("files", song("b.mp3"));
+    recent.add("projects", song("c.ebee"));
+    recent.forget(song("a.mp3"));
+    recent.forget(song("not on it.mp3"));
+    assert.deepEqual(names(recent.list().files), ["b.mp3"]);
+    assert.deepEqual(names(recent.list().projects), ["c.ebee"]);
+  });
+
   test("clearing empties both lists", () => {
     const recent = createRecentFiles(listFile);
     recent.add("files", song("a.mp3"));
