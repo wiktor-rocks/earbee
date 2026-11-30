@@ -6,6 +6,9 @@
 
 module.exports = async function (h) {
   const { win, wc, js, key, duration, click, shot, pos, sample, ensurePaused, check, sleep, opened } = h;
+  // Settings › Waveform › Keep the play head in the middle (off at first).
+  const centerPlayhead = (on) =>
+    js(`import("./src/ui/prefs.js").then(({ setPref }) => setPref("waveform", "centerPlayhead", ${on}))`);
 
   {
     // The harness zooms out after opening; this is the view a file opens with.
@@ -124,10 +127,8 @@ module.exports = async function (h) {
     );
     await ensurePaused();
     // look ahead: zoom on a spot ~1 s ahead, then follow resumes when the
-    // cursor arrives; with the play head in the middle off, the view pages.
-    const centerPlayhead = (on) =>
-      js(`import("./src/ui/prefs.js").then(({ setPref }) => setPref("waveform", "centerPlayhead", ${on}))`);
-    await centerPlayhead(false);
+    // cursor arrives; with the play head in the middle off (at first), the
+    // view pages.
     await click(5);
     for (let i = 0; i < 20; i++) wheel(ax, ay, -300 * zoomSign);
     await sleep(150);
@@ -154,7 +155,6 @@ module.exports = async function (h) {
       endCur > visEnd && endX >= v1.cl && endX <= v1.cl + v1.cw,
       `cursor ${endCur} x ${endX.toFixed(0)} view ${v1.cl}-${v1.cl + v1.cw}`,
     );
-    await centerPlayhead(true);
     // the wheel on the minimap scrolls, and pauses following too
     const before = await scroll();
     const widthBefore = (await view()).ww;
@@ -198,13 +198,15 @@ module.exports = async function (h) {
       (await scroll()) < c1 && Math.abs((await view()).ww - widthBefore) < 1,
       `${c1} → ${await scroll()}`,
     );
-    // Keep the play head in the middle (Settings › Waveform, on at first):
-    // while playing, the view scrolls along with the cursor in the middle.
-    // It only moves forward: a cursor left of the middle walks there first,
+    // Keep the play head in the middle (Settings › Waveform, off at first;
+    // left on for the lanes' checks below, off again at the end): while
+    // playing, the view scrolls along with the cursor in the middle. It
+    // only moves forward: a cursor left of the middle walks there first,
     // one right of it is centred at once, and a loop left of the middle
     // leaves the view still.
     {
       await ensurePaused();
+      await centerPlayhead(true);
       for (let i = 0; i < 40; i++) wheel(ax, ay, -300 * zoomSign);
       await sleep(200);
       await click(0.2);
@@ -359,6 +361,7 @@ module.exports = async function (h) {
     await shot("timeline-zoomed.png");
     await wheelAt(6, -3000);
     await js(`document.querySelectorAll("#marksList .mark-remove").forEach((button) => button.click())`);
+    await centerPlayhead(false);
   }
 
   // Screenshot with loop

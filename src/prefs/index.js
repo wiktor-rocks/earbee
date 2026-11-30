@@ -186,8 +186,8 @@ export const waveformSection = defineSection({
       key: "centerPlayhead",
       type: "boolean",
       label: "Keep the play head in the middle",
-      help: "While playing, the waveform moves and the play head stays in the middle, as in Cubase. Off: the play head crosses the view, which turns a page at the edge.",
-      default: true,
+      help: "While playing, the waveform moves under it.",
+      default: false,
     },
   ],
 });

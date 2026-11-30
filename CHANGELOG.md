@@ -45,12 +45,12 @@ The architecture overview, the file map and a list of where to make common chang
 
 ## 2026-11-30: The play head stays in the middle while playing (a setting)
 
-- **What:** a new setting, Settings › Waveform › "Keep the play head in the middle", on at first. While playing zoomed in, the waveform scrolls along and the play head stays in the middle of the view, as Cubase's "Stationary Cursor" does. Before, the play head crossed the view and the view jumped a page at the right edge (Cubase's "Page Scroll"); turned off, it still does.
+- **What:** a new setting, Settings › Waveform › "Keep the play head in the middle", off at first, so nothing changes for anyone who doesn't turn it on. While playing zoomed in, the waveform scrolls along and the play head stays in the middle of the view, as Cubase's "Stationary Cursor" does. Off, as before, the play head crosses the view and the view jumps a page at the right edge (Cubase's "Page Scroll").
   - The view only moves forward. A play head left of the middle (at the start of the song, after a click or Space) walks to the middle first, so nothing jumps. One right of the middle, or out of view, is centred at once. At the song's ends the view stops and the play head moves on to the edge.
   - A loop that sits left of the middle repeats with the view still.
   - Moving the view by hand while playing (the wheel, the minimap, a drag) holds it as before, until the play head comes back into view or a click, step or Space brings the view back.
   - Paused, stepping and clicking move the view as before. So does big video, where the whole song is in view.
-- **Why:** a user asked for it ("the waveform moves and the cursor stays in the middle all the time, an old habit from years using Cubase"). The owner's calls: a setting, on at first, in 0.4.0. Steinberg's help pages couldn't be read by a tool, so Cubase's behaviour was taken from Steinberg's forums and search summaries of the help pages.
+- **Why:** a user asked for it ("the waveform moves and the cursor stays in the middle all the time, an old habit from years using Cubase"). The owner's calls: a setting, in 0.4.0, off at first so current users aren't confused (it was on at first in the first commit, `3b51531`). Steinberg's help pages couldn't be read by a tool, so Cubase's behaviour was taken from Steinberg's forums and search summaries of the help pages.
 - **How:**
   - `follow()` takes `playing`. With `centered` on and playing, it scrolls to `cursorX - width / 2`, clamped to the song, when that is more than half a pixel ahead of the view or when the play head is out of view. Otherwise (paused, or the setting off) it pages as before.
   - The view moves by `scrollLeft` on WaveSurfer's canvases, so a frame's scroll redraws nothing. A new canvas is drawn about once per view width, as with paging.
@@ -65,8 +65,8 @@ The architecture overview, the file map and a list of where to make common chang
     - played from 85 % across, it's centred at once;
     - a loop in the left third repeats with the scroll unchanged;
     - the lanes stay in sync in every frame (worst 0.01 px).
-  - The paging checks run with the setting off.
-  - New check in topic 13: the switch is on at first, and turning it off and on is saved.
+  - The paging checks run with the setting off (as at first); the lanes' check runs with it on.
+  - New check in topic 13: the switch is off at first, and turning it on and off is saved.
   - Not tried by hand in a real window: smoothness on a long song with a video, and how it feels.
 
 ## 2026-11-28: Downloads not saved in a project can go: "Keep every download"

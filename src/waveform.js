@@ -120,7 +120,7 @@ export function createWaveform({ container, minimapContainer, onSeek, onLoopChan
   let appearance = /** @type {Appearance} */ (defaultsOf(waveformPrefs));
   // While playing, the view keeps the cursor in the middle rather than
   // paging (Settings › Waveform › Keep the play head in the middle).
-  let centered = defaultsOf(waveformPrefs).centerPlayhead !== false;
+  let centered = defaultsOf(waveformPrefs).centerPlayhead === true;
   /** @type {Levels[] | null} */
   let levels = null; // as loaded, one per channel
   let shaped = null; // levels shaped for `appearance` (core/waveshape.js)
@@ -276,7 +276,7 @@ export function createWaveform({ container, minimapContainer, onSeek, onLoopChan
   // (so turning it on or off doesn't make the waveform flicker).
   /** @param {Record<string, any>} next The Settings › Waveform values (an Appearance, and centerPlayhead). */
   function setAppearance(next) {
-    centered = next.centerPlayhead !== false;
+    centered = next.centerPlayhead === true;
     const lookChanged = Object.keys(next).some((key) => key !== "centerPlayhead" && next[key] !== appearance[key]);
     appearance = /** @type {Appearance} */ ({ ...next });
     if (!lookChanged || !levels) return;

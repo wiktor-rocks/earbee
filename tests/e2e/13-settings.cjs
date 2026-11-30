@@ -54,20 +54,20 @@ module.exports = async function (h) {
     const still = seen.every((s) => s.dialog === seen[0].dialog && s.tab === seen[0].tab);
     check("the dialog and its tabs stay put across tabs and changes", still, JSON.stringify(seen));
   }
-  // Settings › Waveform › Keep the play head in the middle: on at first, saved.
+  // Settings › Waveform › Keep the play head in the middle: off at first, saved.
   {
     const centred = `${row("waveform", "centerPlayhead")}.querySelector("input")`;
     await tab("waveform");
     const before = await js(`${centred}.checked`);
     await js(`${centred}.click()`);
     await sleep(200);
-    const off = saved().waveform?.centerPlayhead;
+    const on = saved().waveform?.centerPlayhead;
     await js(`${centred}.click()`);
     await sleep(200);
     check(
-      "Keep the play head in the middle: on at first, turned off and on, saved",
-      before === true && off === false && saved().waveform?.centerPlayhead === true,
-      JSON.stringify({ before, off }),
+      "Keep the play head in the middle: off at first, turned on and off, saved",
+      before === false && on === true && saved().waveform?.centerPlayhead === false,
+      JSON.stringify({ before, on }),
     );
     await tab("theme");
   }
