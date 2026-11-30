@@ -1,5 +1,6 @@
 // Zooming at the mouse (the wheel on the waveform), scrolling (the wheel on
-// the minimap), following the cursor; the lanes above the waveform (ruler,
+// the minimap), following the cursor (paging, and the play head in the
+// middle); the lanes above the waveform (ruler,
 // marks, guide lines) staying in sync with it.
 // Part of the end-to-end run (see run.cjs); `h` is the harness.
 
@@ -122,7 +123,11 @@ module.exports = async function (h) {
       `cursor ${cur} at x ${curX.toFixed(0)}`,
     );
     await ensurePaused();
-    // look ahead: zoom on a spot ~1 s ahead, then follow resumes when the cursor arrives
+    // look ahead: zoom on a spot ~1 s ahead, then follow resumes when the
+    // cursor arrives; with the play head in the middle off, the view pages.
+    const centerPlayhead = (on) =>
+      js(`import("./src/ui/prefs.js").then(({ setPref }) => setPref("waveform", "centerPlayhead", ${on}))`);
+    await centerPlayhead(false);
     await click(5);
     for (let i = 0; i < 20; i++) wheel(ax, ay, -300 * zoomSign);
     await sleep(150);
@@ -149,6 +154,7 @@ module.exports = async function (h) {
       endCur > visEnd && endX >= v1.cl && endX <= v1.cl + v1.cw,
       `cursor ${endCur} x ${endX.toFixed(0)} view ${v1.cl}-${v1.cl + v1.cw}`,
     );
+    await centerPlayhead(true);
     // the wheel on the minimap scrolls, and pauses following too
     const before = await scroll();
     const widthBefore = (await view()).ww;
@@ -192,7 +198,96 @@ module.exports = async function (h) {
       (await scroll()) < c1 && Math.abs((await view()).ww - widthBefore) < 1,
       `${c1} → ${await scroll()}`,
     );
-    for (let i = 0; i < 20; i++) wheel(ax, ay, -300 * zoomSign);
+    // Keep the play head in the middle (Settings › Waveform, on at first):
+    // while playing, the view scrolls along with the cursor in the middle.
+    // It only moves forward: a cursor left of the middle walks there first,
+    // one right of it is centred at once, and a loop left of the middle
+    // leaves the view still.
+    {
+      await ensurePaused();
+      for (let i = 0; i < 40; i++) wheel(ax, ay, -300 * zoomSign);
+      await sleep(200);
+      await click(0.2);
+      const left = Math.round(v0.cl + 3);
+      for (let i = 0; i < 6; i++) wheel(left, ay, 300 * zoomSign);
+      await sleep(200);
+      let v = await view();
+      const span = (v.cw / v.ww) * dur;
+      // One frame's travel of the cursor (the measuring frame may come
+      // before or after the one that moved it), plus whole-pixel scrolling.
+      const near = v.ww / dur / 30 + 2;
+      // Per animation frame for `ms`: the cursor's distance from the
+      // middle of the view, in px, and the scroll.
+      const frames = (ms) =>
+        js(`new Promise((done) => {
+          const host = document.querySelector("#waveform > div").shadowRoot;
+          const out = []; const until = performance.now() + ${ms};
+          const frame = () => {
+            const c = document.getElementById("waveform").getBoundingClientRect();
+            const cursor = host.querySelector(".cursor").getBoundingClientRect();
+            out.push({ off: cursor.left - c.left - c.width / 2, scroll: host.querySelector(".scroll").scrollLeft });
+            if (performance.now() < until) requestAnimationFrame(frame); else done(out);
+          };
+          requestAnimationFrame(frame);
+        })`);
+      check(
+        "zoomed in on the start for the play head checks",
+        span < dur / 3 && (await scroll()) < v.cw / 4,
+        `${span.toFixed(2)} s of ${dur} in view`,
+      );
+      key("Space");
+      await sleep(300);
+      const early = await frames(200);
+      check(
+        "a play head left of the middle walks there; the view waits",
+        early.every((f) => f.off < 0 && f.scroll === early[0].scroll),
+        JSON.stringify(early.at(-1)),
+      );
+      await sleep((span / 2) * 1000);
+      const centred = await frames(1000);
+      await ensurePaused();
+      const worst = Math.max(...centred.map((f) => Math.abs(f.off)));
+      check(
+        "…then stays in the middle while the view scrolls",
+        centred.length > 30 && worst <= near && centred.at(-1).scroll > centred[0].scroll + 10,
+        `${centred.length} frames, worst ${worst.toFixed(1)} px (≤ ${near.toFixed(1)}), scroll ${centred[0].scroll} → ${centred.at(-1).scroll}`,
+      );
+      // Started right of the middle: centred at once.
+      v = await view();
+      await click(timeAt(v, v.cl + v.cw * 0.85, dur));
+      key("Space");
+      await sleep(300);
+      const right = await frames(300);
+      await ensurePaused();
+      const rightWorst = Math.max(...right.map((f) => Math.abs(f.off)));
+      check(
+        "played from right of the middle: centred at once",
+        rightWorst <= near,
+        `worst ${rightWorst.toFixed(1)} px`,
+      );
+      // A short loop in the left third: the view stays still as it repeats.
+      v = await view();
+      const from = timeAt(v, v.cl + v.cw * 0.1, dur);
+      const to = timeAt(v, v.cl + v.cw * 0.3, dur);
+      await click(from);
+      key("[");
+      await click(to);
+      key("]");
+      await click(from);
+      await sleep(100);
+      key("Space");
+      await sleep(200);
+      const looping = await frames(Math.round((to - from) * 2500));
+      const wrapped = await pos();
+      await ensurePaused();
+      key("L", ["shift"]);
+      check(
+        "a loop left of the middle leaves the view still",
+        looping.every((f) => f.scroll === looping[0].scroll) && wrapped >= from - 0.05 && wrapped <= to + 0.05,
+        `scroll ${looping[0].scroll} → ${looping.at(-1).scroll}, loop ${from.toFixed(2)}–${to.toFixed(2)}`,
+      );
+    }
+    for (let i = 0; i < 40; i++) wheel(ax, ay, -300 * zoomSign);
     await sleep(200);
   }
 
@@ -239,7 +334,8 @@ module.exports = async function (h) {
     check("lanes in sync after a wheel zoom", sync.worst <= 1 && sync.count > 3, JSON.stringify(sync));
     sync = await inSync(`${scroller}.scrollLeft += 137`);
     check("lanes in sync in the frame of a scroll", sync.worst <= 1 && sync.count > 3, JSON.stringify(sync));
-    // Every frame while playing zoomed in, with following paging the view.
+    // Every frame while playing zoomed in, with following moving the view
+    // (the play head in the middle: a scroll in every frame).
     await click(2);
     key("Space");
     const frames = await js(`new Promise((done) => {

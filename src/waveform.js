@@ -27,7 +27,9 @@ import { drawWaveform } from "./waveform-draw.js";
  * shows, which says which levels to draw. The minimap draws the same way,
  * from an overview with its loud and quiet parts exaggerated
  * (shapeOverview), so the song's sections are easy to find.
- * setAppearance() changes the look (Settings › Waveform).
+ * setAppearance() changes the look (Settings › Waveform), and with it
+ * how the view follows playback (follow(): the play head in the middle,
+ * or pages).
  *
  * The A–B loop is drawn as a <div part="loop-region"> inside WaveSurfer's
  * wrapper (styled from style.css with ::part), positioned in percent so it
@@ -53,8 +55,9 @@ import { drawWaveform } from "./waveform-draw.js";
  * moved by hand (zoom, wheel, minimap),
  * following the playback cursor pauses until the cursor comes back into
  * view or resumeFollow() is called (on every seek), so you can look ahead
- * while it plays. Seeks (clicks, arrow steps, marks) page the view to the
- * cursor too, playing or not.
+ * while it plays. Seeks (clicks, arrow steps, marks) bring the view to the
+ * cursor too, playing or not: a page, or while playing with the play head
+ * in the middle, centred on it (see follow()).
  *
  * Exposes: preload, init, load, setTime, follow, resumeFollow, setLoop,
  *          setAppearance (the look, from Settings › Waveform),
@@ -115,6 +118,9 @@ export function createWaveform({ container, minimapContainer, onSeek, onLoopChan
   const viewEvents = createEmitter(); // "view", after the view changed
   /** @type {Appearance} */
   let appearance = /** @type {Appearance} */ (defaultsOf(waveformPrefs));
+  // While playing, the view keeps the cursor in the middle rather than
+  // paging (Settings › Waveform › Keep the play head in the middle).
+  let centered = defaultsOf(waveformPrefs).centerPlayhead !== false;
   /** @type {Levels[] | null} */
   let levels = null; // as loaded, one per channel
   let shaped = null; // levels shaped for `appearance` (core/waveshape.js)
@@ -265,11 +271,15 @@ export function createWaveform({ container, minimapContainer, onSeek, onLoopChan
   // Redraws in the current colours, after they changed.
   const refreshColors = () => redraw(waveColors());
 
-  // The look (Settings › Waveform): reshapes the levels and redraws.
-  /** @param {Record<string, any>} next The Settings › Waveform values (an Appearance). */
+  // Settings › Waveform: the look, which reshapes the levels and redraws,
+  // and whether the play head stays in the middle, which needs no redraw
+  // (so turning it on or off doesn't make the waveform flicker).
+  /** @param {Record<string, any>} next The Settings › Waveform values (an Appearance, and centerPlayhead). */
   function setAppearance(next) {
+    centered = next.centerPlayhead !== false;
+    const lookChanged = Object.keys(next).some((key) => key !== "centerPlayhead" && next[key] !== appearance[key]);
     appearance = /** @type {Appearance} */ ({ ...next });
-    if (!levels) return;
+    if (!lookChanged || !levels) return;
     shaped = shapeLevels(levels, appearance, { window: loudnessWindow });
     if (duration) redraw();
   }
@@ -873,21 +883,38 @@ export function createWaveform({ container, minimapContainer, onSeek, onLoopChan
     }
   }
 
-  // Keeps the cursor in view when zoomed in: once it leaves the visible
-  // range, jump a page so it is at the left edge (no smooth scrolling).
-  // With `backward` (stepping back while paused), a cursor that left on
-  // the left lands at the right edge instead, so the next steps back stay
-  // in view. While following is paused, the view stays put until the
-  // cursor is back inside it.
-  function follow(time, { backward = false } = {}) {
+  // Keeps the cursor in view when zoomed in, in one of two ways:
+  // - `centered`, while `playing` (Cubase's "stationary cursor"): the view
+  //   scrolls along so the cursor stays in the middle. It only moves
+  //   forward: a cursor left of the middle (at the start, after a click or
+  //   Space) walks to the middle first, so nothing jumps, and a loop that
+  //   sits left of the middle never moves the view. A cursor right of the
+  //   middle or out of view is centred at once. At the song's ends the
+  //   view stops and the cursor goes on to the edge.
+  // - Otherwise, and always while paused, pages: once the cursor leaves
+  //   the visible range, jump a page so it is at the left edge (no smooth
+  //   scrolling). With `backward` (stepping back while paused), a cursor
+  //   that left on the left lands at the right edge instead, so the next
+  //   steps back stay in view.
+  // While following is paused, the view stays put until the cursor is
+  // back inside it.
+  function follow(time, { backward = false, playing = false } = {}) {
     if (!duration || scrubbing) return;
 
-    const cursorX = (time / duration) * waveSurfer.getWrapper().scrollWidth;
+    const trackWidth = waveSurfer.getWrapper().scrollWidth;
+    const cursorX = (time / duration) * trackWidth;
     const viewStart = waveSurfer.getScroll();
     const width = waveSurfer.getWidth();
     const inView = cursorX >= viewStart && cursorX <= viewStart + width;
     if (followPaused) {
       if (inView) followPaused = false;
+      return;
+    }
+    if (centered && playing) {
+      const middle = clamp(cursorX - width / 2, 0, Math.max(0, trackWidth - width));
+      // Half a pixel at least: a frame where the view would not really
+      // move does no work.
+      if (!inView || middle > viewStart + 0.5) setScroll(middle);
       return;
     }
     if (inView) return;

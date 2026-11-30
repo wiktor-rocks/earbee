@@ -465,7 +465,8 @@ Object.assign(player, { engine, transport, waveform, timeline, videoView });
 
 // The waveform draws on canvases, which don't follow the CSS colours.
 onThemeChange(() => waveform.refreshColors());
-// Its look follows Settings › Waveform.
+// Its look, and whether the play head stays in the middle while playing,
+// follow Settings › Waveform.
 waveform.setAppearance(getPrefs("waveform"));
 onPrefsChange("waveform", (values) => waveform.setAppearance(values));
 // How much memory sharp video jumps may use: Settings › Advanced.
@@ -476,7 +477,7 @@ onPrefsChange("advanced", (values) => videoView.setReadyLevel(values.sharpJumps)
 transport.on("position", (time) => {
   waveform.setTime(time);
   if (transport.playing) {
-    waveform.follow(time);
+    waveform.follow(time, { playing: true });
     videoView.advance(time);
   }
   renderTrackTime(time);
@@ -490,7 +491,7 @@ transport.on("state", (state) => {
 
 transport.on("jump", (time) => {
   waveform.resumeFollow(); // a deliberate move brings the view back to the cursor
-  waveform.follow(time, { backward: !transport.playing });
+  waveform.follow(time, { backward: !transport.playing, playing: transport.playing });
   if (transport.playing) videoView.start(time);
   else videoView.showFrameAt(time);
 });

@@ -240,13 +240,14 @@ describe("the waveform section", () => {
   const waveform = getSection("waveform");
   const values = defaultsOf(waveform);
 
-  test("defaults: a continuous shape of loudness, linear, stereo combined, normal height", () => {
+  test("defaults: a continuous shape of loudness, linear, stereo combined, normal height; the play head in the middle", () => {
     assert.deepEqual(values, {
       style: "continuous",
       measure: "loudness",
       scale: "linear",
       stereo: "combined",
       height: 100,
+      centerPlayhead: true,
     });
     assert.ok(!waveform.electronOnly, "the waveform settings work in a plain browser too");
   });

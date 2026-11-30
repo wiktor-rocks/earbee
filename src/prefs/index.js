@@ -118,8 +118,10 @@ const themeSection = defineSection({
 });
 
 // Settings › Waveform: how the waveform is drawn (its shape, what it
-// measures, the scale, stereo, the height). The values are an Appearance
-// (core/waveshape.js); app.js hands them to the waveform's setAppearance().
+// measures, the scale, stereo, the height), and `centerPlayhead`: while
+// playing, the view keeps the play head in the middle instead of paging.
+// The drawing values are an Appearance (core/waveshape.js); app.js hands
+// them all to the waveform's setAppearance().
 export const waveformSection = defineSection({
   id: "waveform",
   title: "Waveform",
@@ -179,6 +181,13 @@ export const waveformSection = defineSection({
       max: 300,
       step: 10,
       unit: "%",
+    },
+    {
+      key: "centerPlayhead",
+      type: "boolean",
+      label: "Keep the play head in the middle",
+      help: "While playing, the waveform moves and the play head stays in the middle, as in Cubase. Off: the play head crosses the view, which turns a page at the edge.",
+      default: true,
     },
   ],
 });
