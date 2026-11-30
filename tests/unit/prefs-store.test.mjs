@@ -100,5 +100,17 @@ describe("prefs store", () => {
 describe("videoFormat", () => {
   test("H.264 first, then any picture, at most the height, plus the best audio", () => {
     assert.equal(videoFormat(720), "bv[vcodec^=avc1][height<=720]/bv[height<=720]/bv,ba[ext=m4a]/ba");
+    assert.equal(videoFormat(1080), "bv[vcodec^=avc1][height<=1080]/bv[height<=1080]/bv,ba[ext=m4a]/ba");
+  });
+
+  test("above 1080p (YouTube's H.264 ends there), the best taller picture first, then as for 1080p", () => {
+    assert.equal(
+      videoFormat(1440),
+      "bv[height<=1440][height>1080]/bv[vcodec^=avc1][height<=1080]/bv[height<=1080]/bv,ba[ext=m4a]/ba",
+    );
+    assert.equal(
+      videoFormat(2160),
+      "bv[height<=2160][height>1080]/bv[vcodec^=avc1][height<=1080]/bv[height<=1080]/bv,ba[ext=m4a]/ba",
+    );
   });
 });

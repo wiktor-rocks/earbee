@@ -72,7 +72,7 @@ const { createPrefsStore, createThemeView, handlePrefs } = require("./prefs-stor
 const { createProjectFiles, guardClose, handleProjects } = require("./project-files");
 const { createRecentFiles, handleRecentFiles } = require("./recent-files");
 const { createSessionStore, handleSessions, openWithKeptChanges } = require("./session-store");
-const { createUnsavedDownloads } = require("./unsaved-downloads");
+const { createUnsavedDownloads, BEAT_MS } = require("./unsaved-downloads");
 const { handleSplash, loadWindowState, rememberWindowState, showAfterSplash } = require("./windows");
 const { allowVideoWindow, handleVideoWindows } = require("./windows"); // Video window (src/features/video-window/)
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
@@ -352,6 +352,11 @@ app.whenReady().then(() => {
     keepAll: () => prefsStore.get("downloads")?.keep !== false,
   });
   app.on("will-quit", () => unsavedDownloads.leave()); // no longer one of the EarBees running
+  // Still running: so a crashed EarBee's process id, given to another
+  // program, isn't taken for this one (unsaved-downloads.js).
+  setInterval(() => unsavedDownloads.beat(), BEAT_MS).unref();
+  // Keep every download turned back on: the listed ones are kept at once.
+  prefsStore.onChange((section) => section === "downloads" && unsavedDownloads.keepingAll());
   handleProjects(ipcMain, projectFiles, {
     mediaFiles,
     dialogs: projectDialogs,

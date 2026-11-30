@@ -119,14 +119,16 @@ let log = null;
 const loadLog = () => (log ??= parseLog(readStored(LOG_KEY), CONFIG.notifications.logMax));
 
 // Written to storage at once for an error (the page may be about to
-// crash); anything else waits a moment, so a burst is one write, and
-// while playing waits for a pause: storing the log (up to a megabyte of
+// crash), but once a second at most: errors that keep coming wait like
+// anything else. Anything else waits a moment, so a burst is one write,
+// and while playing waits for a pause: storing the log (up to a megabyte of
 // text, on the page's main thread) would take its time from playback, and
 // a warning that keeps coming would do it every second. Leaving the page
 // writes what's waiting. What's stored is at most
 // CONFIG.notifications.storeMax characters (storedLog): a full storage
 // would keep nothing new.
 let storeTimer = 0;
+let errorSaved = -Infinity; // when an error was last written at once
 function save() {
   clearTimeout(storeTimer);
   storeTimer = 0;
@@ -155,8 +157,10 @@ export function logEntry({ kind, text, detail, time = Date.now() }) {
     const next = { time, kind, text: clip(String(text), CONFIG.notifications.textMax) };
     if (detail) next.detail = clip(String(detail), CONFIG.notifications.detailMax);
     log = appendEntry(loadLog(), next, CONFIG.notifications.logMax);
-    if (kind === "error") save();
-    else saveSoon();
+    if (kind === "error" && Date.now() - errorSaved >= CONFIG.notifications.saveAfterMs) {
+      errorSaved = Date.now();
+      save();
+    } else saveSoon();
     changes.emit("change");
   } catch (error) {
     console.warn("Couldn't log a notification:", error);

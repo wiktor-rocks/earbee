@@ -91,6 +91,7 @@ async function createHarness() {
   const unsavedDownloads = createUnsavedDownloads(unsavedDownloadsFile, {
     keepAll: () => prefsStore.get("downloads")?.keep !== false,
   });
+  prefsStore.onChange((section) => section === "downloads" && unsavedDownloads.keepingAll());
   require(path.join(PROJECT, "electron", "downloader.js")).handleDownloads(ipcMain, {
     fetch: fakeFetch,
     openExternal: (url) => externalOpens.push(url),

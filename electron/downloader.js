@@ -48,8 +48,15 @@ const START_ATTEMPTS = 5; // tries at starting yt-dlp while its file is busy (se
 // yt-dlp format selectors: "a/b" means a, else b; "x,y" downloads both.
 const AUDIO_FORMAT = "ba[ext=m4a]/ba";
 // The best picture at most `maxHeight` tall, H.264 if there is one (the
-// lightest to decode; YouTube has it up to 1080p), plus the best audio.
-const videoFormat = (maxHeight) => `bv[vcodec^=avc1][height<=${maxHeight}]/bv[height<=${maxHeight}]/bv,${AUDIO_FORMAT}`;
+// lightest to decode), plus the best audio. YouTube has H.264 only up to
+// AVC_MAX, so above it the best taller picture comes first (VP9 or AV1):
+// otherwise asking for 1440p or 2160p would always get the 1080p H.264.
+const AVC_MAX = 1080;
+const upTo = (height) => `bv[vcodec^=avc1][height<=${height}]/bv[height<=${height}]`;
+const videoFormat = (maxHeight) =>
+  maxHeight > AVC_MAX
+    ? `bv[height<=${maxHeight}][height>${AVC_MAX}]/${upTo(AVC_MAX)}/bv,${AUDIO_FORMAT}`
+    : `${upTo(maxHeight)}/bv,${AUDIO_FORMAT}`;
 const formatFor = (kind, maxHeight) => (kind === "video" ? videoFormat(maxHeight) : AUDIO_FORMAT);
 const PARTS = { audio: 1, video: 2 };
 // Search results' pictures: fetched here, at most this big and this slow.

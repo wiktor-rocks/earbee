@@ -293,6 +293,17 @@ export async function confirmUnsaved() {
 // (Don't save, while it was still writing) leaves that one alone.
 let sessionNumber = 0;
 
+// A load begins: the next session. What a save by itself failed on was the
+// old one's: the new one starts with no failure, so its own is shown (even
+// the same message) and its • means what it says.
+function newSession() {
+  sessionNumber++;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = 0;
+  autosaveError = "";
+  failedState = null;
+}
+
 // A media file opened on its own: a new, untitled session. Its URL in the
 // main process is what a project will name it by (a download already has one).
 /** @param {import("../../core/media.js").Media} media */
@@ -319,7 +330,7 @@ async function startMediaSession(media) {
  * @param {{ chapters?: { start: number, end: number, title: string }[] }} [options]
  */
 export async function loadMedia(media, signal, { chapters = [] } = {}) {
-  sessionNumber++;
+  newSession();
   const notices = await loadMediaFile(media, signal);
   const added = importChapters(chapters);
   if (added) notify(`Added ${added} chapter${added === 1 ? "" : "s"} as marks`);
@@ -329,7 +340,7 @@ export async function loadMedia(media, signal, { chapters = [] } = {}) {
 
 /** @param {OpenedProject} opened @param {AbortSignal} signal */
 async function loadProject(opened, signal) {
-  sessionNumber++;
+  newSession();
   const notices = await loadMediaFile(opened.media, signal);
   notices.push(...restoreProject(opened.sections, player.transport.duration));
   Object.assign(session, {
@@ -384,7 +395,7 @@ export async function openLastSession() {
   }
   if (opened.kind === "media") {
     return withLoading(opened.media.name, async (signal) => {
-      sessionNumber++;
+      newSession();
       const notices = await loadMediaFile(opened.media, signal);
       await startMediaSession(opened.media);
       notices.push(...restoreProject(opened.sections, player.transport.duration));

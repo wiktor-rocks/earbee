@@ -9,7 +9,7 @@ import path from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { createUnsavedDownloads } = require("../../electron/unsaved-downloads.js");
+const { createUnsavedDownloads, BEAT_MS, STALE_MS } = require("../../electron/unsaved-downloads.js");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-unsaved-downloads-test-"));
 const listFile = path.join(root, "settings", "unsaved-downloads.json");
@@ -26,15 +26,23 @@ const saved = () => JSON.parse(fs.readFileSync(listFile, "utf8"));
 describe("unsaved downloads", () => {
   let keepAll;
   let alive;
-  // An EarBee (process `pid`); the others running are in `alive`.
+  let clock;
+  // An EarBee (process `pid`); the processes running are in `alive`.
   const earbee = (pid = 100) =>
-    createUnsavedDownloads(listFile, { keepAll: () => keepAll, pid, isAlive: (run) => alive.has(run) });
+    createUnsavedDownloads(listFile, {
+      keepAll: () => keepAll,
+      pid,
+      isAlive: (run) => alive.has(run),
+      now: () => clock,
+    });
+  const runs = () => saved().runs.map((run) => run.pid);
   let store;
   beforeEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
     fs.mkdirSync(downloads, { recursive: true });
     keepAll = false;
     alive = new Set();
+    clock = 1_000_000;
     store = earbee();
   });
 
@@ -120,11 +128,65 @@ describe("unsaved downloads", () => {
     store.downloaded(newest);
     earbee(101).tidy(); // another starts while 100 runs
     assert.equal(fs.existsSync(one), true);
-    assert.deepEqual(saved().runs, [100, 101]);
+    assert.deepEqual(runs(), [100, 101]);
     alive.delete(100); // 100 crashed (it never left)
     earbee(102).tidy();
     assert.equal(fs.existsSync(one), false);
-    assert.deepEqual(saved().runs, [102]);
+    assert.deepEqual(runs(), [102]);
+  });
+
+  test("the setting turned back on keeps the listed ones at once, even if it's off again by the next start", () => {
+    const [one, newest] = [download("one.m4a"), download("newest.m4a")];
+    store.downloaded(one);
+    store.downloaded(newest);
+    keepAll = true;
+    store.keepingAll();
+    assert.deepEqual(store.list(), []);
+    keepAll = false;
+    store.keepingAll(); // turned off: nothing to do
+    earbee(101).tidy();
+    assert.equal(fs.existsSync(one), true);
+  });
+
+  test("an EarBee not seen for a while is gone, even if another program has its process id now", () => {
+    store.tidy(); // EarBee 100 starts, and crashes (it never leaves)
+    alive.add(100); // the id is another program's now
+    const [one, newest] = [download("one.m4a"), download("newest.m4a")];
+    store.downloaded(one);
+    store.downloaded(newest);
+    clock += STALE_MS - 1;
+    earbee(101).tidy();
+    assert.equal(fs.existsSync(one), true, "seen lately: it may still be running");
+    earbee(101).leave();
+    clock += 2;
+    earbee(102).tidy();
+    assert.equal(fs.existsSync(one), false);
+    assert.deepEqual(runs(), [102]);
+  });
+
+  test("a running EarBee's beat keeps it counted", () => {
+    store.tidy();
+    alive.add(100);
+    const [one, newest] = [download("one.m4a"), download("newest.m4a")];
+    store.downloaded(one);
+    store.downloaded(newest);
+    for (let i = 0; i < 6; i++) {
+      clock += BEAT_MS;
+      store.beat();
+    }
+    earbee(101).tidy();
+    assert.equal(fs.existsSync(one), true);
+    assert.deepEqual(runs(), [100, 101]);
+  });
+
+  test("an older list's bare process ids count as not running", () => {
+    const [one, newest] = [download("one.m4a"), download("newest.m4a")];
+    fs.mkdirSync(path.dirname(listFile), { recursive: true });
+    fs.writeFileSync(listFile, JSON.stringify({ version: 1, files: [one, newest], kept: [], runs: [123] }));
+    alive.add(123);
+    store.tidy();
+    assert.equal(fs.existsSync(one), false);
+    assert.deepEqual(runs(), [100]);
   });
 
   test("nothing written when nothing changed; quitting leaves no empty file behind", () => {
@@ -140,7 +202,7 @@ describe("unsaved downloads", () => {
     plain.tidy();
     plain.leave();
     store.leave();
-    assert.deepEqual(saved().runs, [], "the kept file is still remembered");
+    assert.deepEqual(runs(), [], "the kept file is still remembered");
     fs.rmSync(listFile);
     const fresh = earbee(300);
     fresh.tidy();

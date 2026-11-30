@@ -43,6 +43,37 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-11-30: Fixes from a code review: YouTube above 1080p, Keep every download, autosave across files, the log
+
+A code review of the work since 2026-11-18 found four bugs and two small things; all six are fixed.
+
+1. **1440p and 2160p from YouTube came at 1080p**, and the notification said "at 1080p, the best this video has", which wasn't true.
+   - **Cause:** the format choice tried H.264 first (`bv[vcodec^=avc1][height<=N]`), and YouTube has H.264 only up to 1080p, so it always won.
+   - **Now:** above 1080p (`AVC_MAX`), the best picture taller than 1080p, up to the choice, comes first (VP9 or AV1, as Settings › Downloads' help says). Without one, it's as for 1080p (H.264 first). At 1080p and below, nothing changed.
+   - **Where:** `videoFormat` in `electron/downloader.js`.
+2. **Turning "Keep every download" back on didn't keep the listed downloads until EarBee restarted.** Turned on and off again in one run, they were still deleted at the next start.
+   - **Now:** `keepingAll()` empties the list as soon as the setting changes to on (`prefsStore.onChange` in `main.js`, and in the e2e harness).
+3. **A crashed EarBee's process id, given to another program, could stop unsaved downloads from ever being deleted.** That program looked like another EarBee running, for as long as it ran; Windows reuses ids soon.
+   - **Now:** `runs` are `{ pid, seen }`. Each EarBee renews its `seen` every 5 minutes (`beat()`, `BEAT_MS`). One not seen for 15 minutes (`STALE_MS`) isn't running, whatever has its id now: at worst, deleting waits one start.
+   - An older list's bare ids count as not running.
+   - **Where:** `electron/unsaved-downloads.js`, `electron/main.js`.
+4. **A save by itself that failed carried over to the next file.** The next project started with the • and, if its save failed with the same message, nothing said so.
+   - **Now:** `newSession()` (where a load begins: `loadMedia`, `loadProject`, `openLastSession`) also clears the waiting save and the failure.
+   - **Where:** `src/features/project/index.js`.
+5. **An error that kept coming wrote the whole log (up to a megabyte) each time, even while playing.**
+   - **Now:** an error is written at once only if none was in the last second (`CONFIG.notifications.saveAfterMs`); the rest wait like other entries, and for a pause while playing (leaving the page still writes them).
+   - **Where:** `logEntry` in `src/ui/toast.js`.
+6. **`src/app.js`'s file map** now lists `core/search-history.js`.
+
+- **Why:** the owner asked for all six to be fixed.
+- **Verified by:**
+  - `npm run check`; `npm run test:unit` (557 pass).
+  - `TB_TOPICS=03,09,13,16,23,24 npm test` (302 pass). In that run the smoke test had two window-position checks fail ("off-screen state ignored", "corrupt state file ignored"); run again alone, it passed 48 of 48, and nothing here touches the window.
+  - New checks:
+    - unit: `videoFormat` at 1440p and 2160p; the setting turned back on keeps the listed ones at once; an EarBee not seen for 15 minutes is gone, even with its id alive; a beat keeps one counted; an older list's ids are ignored;
+    - topic 24: a project whose save fails, opened again after another file, says so again.
+  - Not covered by a test: 5 (the throttling), a real YouTube video above 1080p (the fake yt-dlp stands in), Windows reusing an id.
+
 ## 2026-11-30: The play head stays in the middle while playing (a setting)
 
 - **What:** a new setting, Settings › Waveform › "Keep the play head in the middle", off at first, so nothing changes for anyone who doesn't turn it on. While playing zoomed in, the waveform scrolls along and the play head stays in the middle of the view, as Cubase's "Stationary Cursor" does. Off, as before, the play head crosses the view and the view jumps a page at the right edge (Cubase's "Page Scroll").

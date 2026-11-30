@@ -176,6 +176,33 @@ module.exports = async function (h) {
   await addMark(7);
   await waitOut();
   check("…and saves again once it can", !(await unsaved()) && marksIn(work) === 6, String(marksIn(work)));
+  // A failure belongs to its project: opened again after another file, the
+  // same failure says so again.
+  {
+    const between = song("between.wav");
+    const clear = () => js(`import("./src/ui/dom.js").then(({ clearMessage }) => clearMessage())`);
+    const shown = await readOnly(async () => {
+      await addMark(1.5);
+      await waitOut();
+      const first = await js(`__message()?.text ?? ""`);
+      projectDialogs.confirm = "discard";
+      await open(between);
+      await open(work);
+      await clear();
+      await addMark(2.5);
+      await waitOut();
+      return { first, again: await js(`__message()?.text ?? ""`) };
+    });
+    projectDialogs.confirm = "cancel";
+    check(
+      "autosave: a failure doesn't follow into the next file: opened again, it says so again",
+      /Couldn't save the project/.test(shown.first) && /Couldn't save the project/.test(shown.again),
+      JSON.stringify(shown),
+    );
+    await addMark(3.5);
+    await waitOut();
+    check("…and saves once it can", !(await unsaved()), await title());
+  }
 
   /* ---------- A song never saved; opening another file ---------- */
 

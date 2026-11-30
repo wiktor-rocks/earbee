@@ -103,7 +103,8 @@
  *                  text), bug-report (where Report a bug sends: the
  *                  email and GitHub links; the main process opens them),
  *                  tuning (measuring a song's tuning, and the Fine that
- *                  brings it to another A)
+ *                  brings it to another A), search-history (the From
+ *                  YouTube dialog's past searches)
  *   themes/        Colour themes: palettes.js (every theme) and index.js
  *                  (the pure logic, the marks' colours); independent of
  *                  everything else (the main process uses it too)
