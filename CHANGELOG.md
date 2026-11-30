@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-11-30: The Windows installer's shortcuts show EarBee's icon
+
+- **What:** the desktop and Start menu shortcuts the Windows installer makes, the taskbar and `EarBee.exe` itself show the EarBee bee, not Electron's icon. The exe's details (Task Manager, Properties) also say EarBee, with its version.
+- **Why:** the shortcuts showed Electron's icon.
+- **How:** `"signAndEditExecutable": false` skipped code signing, but also the editing of the exe's resources, where its icon and details go: the exe stayed Electron's, and the shortcuts take their icon from it. Now `"signExecutable": false`: only signing is skipped; electron-builder writes `assets/icon.ico` (16–256 px) and the details into the exe (with resedit, plain JavaScript, so on any build machine). When the installer is signed (0.4.0's "Apply for open-source code signing"), `signExecutable` comes out.
+- **Where:** `build.win` in `package.json`.
+- **Verified by:** `electron-builder --win --dir` on Linux: the built `EarBee.exe` has the icon group 16–256 px, its 256 px image the same as `assets/icon.ico`'s, and EarBee's name and version. Not checked on Windows: the installer's shortcuts themselves.
+
 ## 2026-11-30: Fixes from a code review: YouTube above 1080p, Keep every download, autosave across files, the log
 
 A code review of the work since 2026-11-18 found four bugs and two small things; all six are fixed.

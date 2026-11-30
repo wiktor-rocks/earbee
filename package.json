@@ -97,7 +97,7 @@
       "syncDesktopName": true
     },
     "win": {
-      "signAndEditExecutable": false,
+      "signExecutable": false,
       "target": "nsis",
       "icon": "assets/icon.ico"
     },
