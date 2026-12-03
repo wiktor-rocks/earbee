@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-03: Windows test builds, made by GitHub
+
+- **What:** AGENTS.md › Test builds says how to make a Windows installer of any pushed commit, for the owner to try in a Windows VM before a release.
+- **Why:** the owner wanted to check the installer's icon fix (2026-11-30) on Windows; `npm run build:win` on Linux stops at the installer, which needs Wine.
+- **How:** a separate public repository, `wiktor-rocks/scratch-k7q2` (a README and one workflow), builds on GitHub's `windows-latest` from a commit of `wiktor-rocks/earbee`, as `release.yml` does, and attaches `EarBee-<version>-<label>-<date and time>-win-x64-setup.exe` to a release of its own. Started with `gh workflow run build.yml --repo wiktor-rocks/scratch-k7q2 -f ref=<commit> -f label=<branch>-<short commit>`. Kept apart so that test builds never show up among EarBee's releases, where the updater looks.
+- **Where:** `AGENTS.md` ("Test builds"); the workflow is `.github/workflows/build.yml` in `wiktor-rocks/scratch-k7q2`.
+- **Verified by:** a build of `dev` at `1ba162e` (2 minutes; a 143 MB installer). Not yet installed on Windows.
+
 ## 2026-11-30: The Windows installer's shortcuts show EarBee's icon
 
 - **What:** the desktop and Start menu shortcuts the Windows installer makes, the taskbar and `EarBee.exe` itself show the EarBee bee, not Electron's icon. The exe's details (Task Manager, Properties) also say EarBee, with its version.

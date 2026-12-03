@@ -54,7 +54,7 @@ The end-to-end topics are the files in `tests/e2e/`: 01 static UI, 02 welcome sc
 
 ## Test builds
 
-When the owner asks for a test build of a branch (to try it before deciding, e.g. an experiment), make an **AppImage**: one file that runs on Linux. Windows and Mac test builds aren't set up yet. `npm run build:dir` (above) is for running the tests against a packaged build, not for trying it.
+When the owner asks for a test build of a branch (to try it before deciding, e.g. an experiment), make an **AppImage**: one file that runs on Linux. For Windows, see "A Windows test build" below; Mac test builds aren't set up yet. `npm run build:dir` (above) is for running the tests against a packaged build, not for trying it.
 
 1. Check out the branch; `git status --porcelain` prints nothing.
 2. `npm run build:linux` (a few minutes). It writes `dist/EarBee-<version>-linux-x86_64.AppImage`.
@@ -62,6 +62,16 @@ When the owner asks for a test build of a branch (to try it before deciding, e.g
 4. Delete what the build leaves next to it: `rm -rf dist/linux-unpacked dist/builder-debug.yml`. Leave other files in `dist/` alone.
 5. Check it starts: `env -u ELECTRON_RUN_AS_NODE TB_APP_BINARY=$PWD/dist/<the AppImage> node tests/smoke.cjs` passes.
 6. Give the owner its path. It uses the same settings folder as the installed EarBee (`~/.config/EarBee`). A packaged EarBee runs once per settings folder: started while the installed one is open, it only opens another window of that one, so the owner quits EarBee first. (`npm start` isn't affected.)
+
+**A Windows test build** (an installer, for the owner's Windows VM) is built by GitHub, not here: `npm run build:win` on Linux needs Wine for its last step, and Wine isn't installed. The public repository `wiktor-rocks/scratch-k7q2` (a nondescript name on purpose; only a README and a workflow) builds it on `windows-latest`, the same way a release is built, from a commit of `wiktor-rocks/earbee`, and attaches it to a release there.
+
+1. The commit is pushed to `wiktor-rocks/earbee` (the workflow checks it out from GitHub).
+2. `gh workflow run build.yml --repo wiktor-rocks/scratch-k7q2 -f ref=<full commit> -f label=<branch>-<short commit>`, with `/` in the branch as `-`, e.g. `-f label=dev-1ba162e`.
+3. Wait for it (about 2 minutes): `gh run watch <run id> --repo wiktor-rocks/scratch-k7q2 --exit-status` (`gh run list --repo wiktor-rocks/scratch-k7q2 --limit 1` gives the id).
+4. Give the owner the download link: `gh release view --repo wiktor-rocks/scratch-k7q2 --json assets -q '.assets[].url'`. The file is `EarBee-<version>-<label>-YYYY-MM-DD-HHMM-win-x64-setup.exe` (Polish time). Earlier builds stay as their own releases.
+5. Tell the owner: it isn't signed (Windows warns: _More info_, then _Run anyway_); it installs over an EarBee already on the VM; it updates itself only when a newer version than its own is published on `wiktor-rocks/earbee`.
+
+To change its workflow: `git clone https://github.com/wiktor-rocks/scratch-k7q2.git` (HTTPS: pushing with SSH isn't set up on the owner's computer), edit `.github/workflows/build.yml`, commit and push.
 
 ## Which checks for which change
 
