@@ -19,11 +19,14 @@ const KIND_NAMES = { done: "Done", notice: "Notice", error: "Error", warning: "B
 const MARKS = { done: "✓", notice: "i", error: "!", warning: "⚠" };
 
 // "14:05" today, "17 Nov 14:05" before (and the year if it isn't this one).
+// Always the 24-hour clock, as everywhere else in the app (the welcome
+// screen's "today 09:48", core/format.js's formatWhen), whatever the
+// system's own clock shows.
 /** @param {number} time */
 function when(time) {
   const date = new Date(time);
   const now = new Date();
-  const clock = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const clock = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   if (date.toDateString() === now.toDateString()) return clock;
   const day = date.toLocaleDateString(undefined, {
     day: "numeric",

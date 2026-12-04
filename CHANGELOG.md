@@ -43,6 +43,20 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-04: A region's name isn't covered by a mark inside it; the log's times on the 24-hour clock
+
+Two small things found while using the app (the owner asked for a look for obvious bugs).
+
+1. **A region's name in the marks lane could be covered by a point's label inside it.** A region from 2 s to 5 s with a point at 2.6 s showed only "Region": the point's label was drawn over the rest.
+   - **Now:** a region's label ends a little before the first mark that starts inside it, with an ellipsis ("Regi…"), as a point's already ends before the next mark. The full name is still its tooltip and in the Marks list.
+   - **How:** `labelRoom` sets the label's `max-width` from where that mark falls in the bar, less the bar's padding and border (`REGION_INSET`, 7 px, as `.lane-region` has) and a 4 px gap (`LABEL_GAP`).
+   - **Where:** `renderMarks` and `labelRoom` in `src/timeline.js`; a note at `.lane-region` in `style.css`.
+2. **The notification log's times followed the system's clock** ("09:50 AM" on a 12-hour system), while the welcome screen always says "today 09:48". Now the log uses the 24-hour clock too (`hourCycle: "h23"`), as its own comment already said.
+   - **Where:** `when` in `src/features/notification-log.js`.
+
+- **Why:** the owner asked for both to be fixed.
+- **Verified by:** `npm run check`; `npm run test:unit` (567 pass); `TB_TOPICS=03,13,14 npm test` (179 e2e, smoke 48). In the app on the e2e harness: with a region 2–5 s and a point at 2.6 s, the region's label ends at x = 191, 4 px before the point's line (195), with an ellipsis; a region with nothing inside shows its whole name; the log shows "09:55".
+
 ## 2026-12-04: Fixes from a second code review: two windows' log and searches, Don't save while loading, the download's quality, stderr lines, limits in CONFIG
 
 A second code review of `dev` found three bugs and four small things; all seven are fixed.

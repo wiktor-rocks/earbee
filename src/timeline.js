@@ -8,6 +8,12 @@ import { formatRulerTime, rulerTicks } from "./core/ruler.js";
 /** @typedef {import("./waveform.js").View} View */
 /** @typedef {{ start: number, end: number | null }} MarkTimes */
 
+// A region bar's padding plus border on each side (style.css, .lane-region:
+// 5 px + 2 px), and the gap left between a region's label and a mark inside
+// it (px): for labelRoom.
+const REGION_INSET = 7;
+const LABEL_GAP = 4;
+
 /* =====================================================================
  * TIMELINE
  * The lanes above the waveform, where the markers live, so the waveform
@@ -273,6 +279,9 @@ export function createTimeline({
       }
       item.style.width = percent(end - mark.start);
       tick.style.width = region ? percent(mark.end - mark.start) : "";
+      // A region's label, likewise, ends before the first mark inside it
+      // (drawn over the bar, that mark's label would cover it).
+      label.style.maxWidth = region ? labelRoom(mark, starts) : "";
       label.textContent = mark.label;
       label.title = mark.label;
       if (pending) delete item.dataset.markId;
@@ -284,6 +293,17 @@ export function createTimeline({
       tick.remove();
       markElements.delete(id);
     }
+  }
+
+  // The room for region `mark`'s label, as a max-width: up to a little
+  // before the first of `starts` inside it, or all of it (""). The
+  // percentage is of the bar's content, inside its padding and borders
+  // (REGION_INSET on each side, as style.css's .lane-region has).
+  function labelRoom(mark, starts) {
+    const inside = starts.filter((start) => start > mark.start + 1e-6 && start < mark.end);
+    if (!inside.length) return "";
+    const share = (Math.min(...inside) - mark.start) / (mark.end - mark.start);
+    return `calc(${(share * 100).toFixed(3)}% + ${(share * 2 * REGION_INSET - REGION_INSET - LABEL_GAP).toFixed(1)}px)`;
   }
 
   // The mark edge nearest to `x` within grabbing distance, or null:

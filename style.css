@@ -2752,6 +2752,7 @@ body.stage-split-dragging * {
 
 .lane-region {
   margin-block: 3px;
+  /* (src/timeline.js's REGION_INSET is these two together.) */
   padding-inline: 5px;
   border-inline: 2px solid var(--mark-color);
   border-radius: 3px;
