@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-04: Blog pictures recorded from the app
+
+- **What:** `scripts/record-blog-media.cjs`, a script that records a blog post's pictures and clips from the real app, in the EarBee and EarBee Light themes, into the website's `img/blog/`. Its first post is "How to loop a part of a song (to learn it by ear)": one bar looping on the beats, the loop moved on and then taking in both bars (a clip), and a section named "Riff" looping at half speed.
+- **Why:** the owner asked for the post's pictures to be made the way the landing page's are: recorded from the app, so they show what it really does, and can be made again when the app changes.
+- **How:** like `scripts/record-site-media.cjs` (the e2e harness, offscreen, real keys, clicks and drags, frames piped to ffmpeg), with two differences for a post's narrow column: the page is drawn at 150 %, so its text stays readable when shrunk to the column, and the waveform pictures show only the timeline, made taller by dragging its handle. The region's colour is clicked to Violet, so the dark and light pictures match. It warns when a click on the waveform lands away from where it was meant. `record-site-media.cjs` is unchanged.
+- **Where:** `scripts/record-blog-media.cjs` (new). Run: `env -u ELECTRON_RUN_AS_NODE npx electron scripts/record-blog-media.cjs --post=loop-a-part-of-a-song --media="<the demo file>"`.
+- **Verified by:** `npm run check`; run four times, each picture and clip looked at as PNGs and in the built post, in both modes (the loop's edges on the beat lines, nothing covering the scene). The pictures are published with the post (EarBee/earbee.org, `7a8a442`).
+
+---
+
 ## 2026-12-04: Version 0.4.0
 
 - **What:** EarBee 0.4.0: everything on `testing` since 0.3.2. Picking up where you left off (the last session, kept as you go) and saving projects automatically; notifications in one place, with a log to copy and Report a bug; From YouTube's search history, quality picker and fixed size; right-click menus for loops and regions; Tune the song to your A; Keep every download; the play head kept in the middle; and the fixes from two code reviews. The full list is in the entries below, from "Pick up where you left off: the last session, kept as you go" (2026-11-20) on.
