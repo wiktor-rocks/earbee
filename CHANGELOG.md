@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-04: The From YouTube dialog keeps its size
+
+- **What:** the From YouTube dialog is the same size from the moment it opens, whatever it shows: typing, the recent searches, "Searching…", results and Show more no longer resize it.
+- **Why:** it fitted its content until results showed, then took a fixed height. Being centred on the screen, it moved its search bar and buttons as it grew or shrank, so a button could jump away just as you went to click it (the owner's report).
+- **How:** `.youtube-dialog` always has Settings' height (`min(760px, 100vh − 48px)`), not only with results. The results area always takes the height left, even when empty, so the footer stays at the bottom.
+- **Where:** `style.css`, "From YouTube dialog".
+- **Verified by:** `npm run check`; `TB_TOPICS=03,09 npm test` (115 e2e, smoke 48). Its screenshots before the change showed the jump (the search bar at y ≈ 255 with recent searches, y ≈ 142 with results); after it, both `search-history.png` and `download-dialog.png` show the same frame (y ≈ 25 to 775) with the search bar at y ≈ 142. Not looked at in a real window.
+
 ## 2026-12-04: Fixes from a code review: two windows and one session, Don't save, stems saved while separating, quitting, downloads, closing while loading, the log
 
 A code review of `dev` found six bugs and two small things; all eight are fixed.

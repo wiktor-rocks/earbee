@@ -1234,14 +1234,13 @@ body.dragging .welcome-hint {
    .pref-field cards with the same tiles and switch, the folder as a
    .pref-path chip, and only the results scrolling (with a stable gutter).
    Its own parts: the big search bar with the button inside it, the
-   site picker as a pill, and the height: it fits its content until results
-   show, then it takes Settings' fixed height, so pages of results and
-   Show more never move the frame. */
+   site picker as a pill, and the size: Settings' fixed width and height
+   from the moment it opens, whatever it shows. Typing, the recent
+   searches, "Searching…", results and Show more never resize it, so the
+   frame (centred on the screen) and its buttons never move under the
+   pointer. */
 .youtube-dialog {
   width: min(720px, calc(100vw - 32px));
-}
-
-.youtube-dialog:has(#searchResults:not([hidden])):not(:has(#searchHistory:not([hidden]))) {
   height: min(760px, calc(100vh - 48px));
 }
 
@@ -1376,7 +1375,9 @@ body.dragging .welcome-hint {
   flex: 1;
 }
 
-/* The results (and the status above them): the part that scrolls. */
+/* The results (and the status above them): the part that scrolls, and
+   takes the height left even when empty, so the footer stays at the
+   bottom. */
 .youtube-results {
   display: flex;
   flex: 1;
@@ -1386,11 +1387,6 @@ body.dragging .welcome-hint {
   padding: 4px 16px 18px 22px;
   overflow-y: auto;
   scrollbar-gutter: stable;
-}
-
-/* Nothing to show yet: no empty strip above the footer. */
-.youtube-results:not(:has(> :not([hidden]))) {
-  display: none;
 }
 
 .youtube-results .search-status:not([hidden]) {
