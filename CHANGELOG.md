@@ -43,6 +43,43 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-04: Fixes from a code review: two windows and one session, Don't save, stems saved while separating, quitting, downloads, closing while loading, the log
+
+A code review of `dev` found six bugs and two small things; all eight are fixed.
+
+1. **A second window could reopen the last session while the window it belonged to was still open.** A packaged EarBee started again opens a window in the running one, and its welcome screen offered the shared last session. Reopening it there put window 1's unsaved changes into window 2: both then edited the same project, and whichever saved last threw the other's work away.
+   - **Now:** while the window it belongs to is open (`heldBy`: the one that wrote it, or the one that reopened it, until a write lands), another window isn't offered it (`summary(sender)`), can't reopen it ("That session is open in another EarBee window.") and doesn't get its changes when it opens the project another way (`changesFor`). A window reloaded after a crash has a new page, so it's still offered its own.
+   - Don't save (as the window closes, or as something else opens) also covers a session the window reopened and hasn't written yet.
+   - **Where:** `electron/session-store.js`.
+2. **Don't save could be undone by a write already on its way.** If another window's session was on disk, `dropChanges` did nothing, and the window's queued write then landed with the changes the user had just thrown away.
+   - **Now:** `dropChanges` first records the last write number the window had sent (`dropped`); none of those lands afterwards (`stale`), whoever's session is on disk.
+   - **Where:** `electron/session-store.js`.
+3. **Saving a project while stems were separating marked the stems as complete.** The project held the stems separated so far, but the session then named the project's stems for all of them, so after a crash the stems were silent past the saved point.
+   - **Cause:** a separation goes on with the same revision, and the page told stems apart by revision alone.
+   - **Now:** the session also tracks how much the stems cover (`stemsMark`). `writeNow` takes which stems it saved, in the same moment as what it writes, and `projectSaved` names exactly those. If more are separated afterwards, the session names the stems as saved (the • stays) until the rest are copied, once ready.
+   - **Where:** `src/features/project/last-session.js` (`named`, `stemsSectionNow`, `copyStems`, `projectSaved`), `writeNow` in `src/features/project/index.js`.
+4. **A normal quit could leave the last session one change behind.** The page skipped its final write when the same text had already been sent, even if the main process hadn't written it yet; the app could then quit first.
+   - **Now:** the page counts its writes still on their way (`inFlight`) and writes the final copy as it goes while there are any. A final write takes the place of one still queued.
+   - **Where:** `src/features/project/last-session.js`.
+5. **A download listed for deleting and downloaded again stayed where it was on the list,** so the next start didn't spare it as the newest: after a crash before the session was written, it could be deleted.
+   - **Now:** downloaded again, it moves to the end of the list.
+   - **Where:** `downloaded()` in `electron/unsaved-downloads.js`.
+6. **Closing the window while a file was loading could keep asking to save.** A save waits for nothing to be loading, so Save failed and the question came back for as long as the load ran.
+   - **Now:** closing with Save (or autosave) cancels the load first and waits for it to end (`stopLoading`), then saves what's open, or just closes if nothing is unsaved.
+   - **Where:** `stopLoading` and `withLoading` in `src/features/open-file.js`; `onSaveThenClose` in `src/features/project/index.js`.
+7. **An error written the whole log (up to a megabyte) at once even while playing.**
+   - **Now:** while playing, errors wait for a pause like other entries; leaving the page still writes them. A page crash is still in the main process's log.
+   - **Where:** `logEntry` in `src/ui/toast.js`.
+8. **Forgetting a deleted download on the recent list compared paths letter for letter.** On Windows and macOS, a path differing only in case stayed on the list.
+   - **Now:** `samePath` (`electron/paths.js`), as the list of unsaved downloads compares them.
+   - **Where:** `forget()` in `electron/recent-files.js`.
+
+- **Why:** the owner asked for all eight to be fixed.
+- **Verified by:**
+  - `npm run check`; `npm run test:unit` (562 pass, 2 skipped). New unit tests: a second window isn't offered, can't reopen, and doesn't get the changes of a session another open window holds (wrote or reopened); Don't save after reopening; Don't save with a write on its way while another window's session is on disk (the session-store ones fail on the code before); downloaded again, the newest; `forget()` in another letter case.
+  - `TB_TOPICS=03,09,13,16,21,23,24 npm test`: 374 e2e pass, smoke 48 pass.
+  - **Not run:** the letter-case test (skipped on Linux; it runs on Windows and macOS); the full `npm test`. No test covers 3, 4, 6 and 7 directly (page code; the e2e topics for those areas pass). Not tried by hand: Ctrl+S while separating then a kill; closing while a big video loads.
+
 ## 2026-12-03: Windows test builds, made by GitHub
 
 - **What:** AGENTS.md › Test builds says how to make a Windows installer of any pushed commit, for the owner to try in a Windows VM before a release.

@@ -117,7 +117,8 @@ function createUnsavedDownloads(file, { keepAll, isAlive = processAlive, pid = p
     /**
      * A download has finished at `downloaded`; `replaced`: a file was there
      * already. Listed with the setting off, unless it replaced one or a
-     * project linked to it; with the setting on, taken off the list.
+     * project linked to it (one listed already becomes the newest); with
+     * the setting on, taken off the list.
      * @param {string} downloaded
      * @param {{ replaced?: boolean }} [details]
      */
@@ -126,7 +127,9 @@ function createUnsavedDownloads(file, { keepAll, isAlive = processAlive, pid = p
       const before = read();
       const listed = includes(before.files, downloaded);
       if (keepAll()) return write(before, { ...before, files: without(before.files, downloaded) });
-      if (listed || replaced || includes(before.kept, downloaded)) return;
+      // Downloaded again while listed: the newest now (tidy spares the newest).
+      if (listed) return write(before, { ...before, files: [...without(before.files, downloaded), downloaded] });
+      if (replaced || includes(before.kept, downloaded)) return;
       write(before, { ...before, files: [...before.files, downloaded] });
     },
 

@@ -94,6 +94,17 @@ describe("unsaved downloads", () => {
     assert.deepEqual(store.list(), []);
   });
 
+  test("downloaded again while listed: it's the newest, which the next start spares", () => {
+    const [x, y] = ["x.m4a", "y.m4a"].map(download);
+    store.downloaded(x);
+    store.downloaded(y);
+    store.downloaded(x, { replaced: true }); // the same song again, over the first
+    assert.deepEqual(store.list(), [y, x]);
+    earbee(101).tidy();
+    assert.equal(fs.existsSync(x), true, "the newest stays");
+    assert.equal(fs.existsSync(y), false);
+  });
+
   test("at the next start: listed files go, but the spared one and the newest, which stay listed", () => {
     const [one, two, spared, newest] = ["one.m4a", "two.mp4", "last.m4a", "newest.m4a"].map(download);
     for (const file of [one, two, spared, newest]) store.downloaded(file);

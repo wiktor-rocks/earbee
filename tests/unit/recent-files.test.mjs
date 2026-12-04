@@ -90,6 +90,17 @@ describe("the recent files", () => {
     assert.deepEqual(names(recent.list().projects), ["c.ebee"]);
   });
 
+  test(
+    "forgetting a file matches it as the system does (letter case on Windows and macOS)",
+    { skip: !["win32", "darwin"].includes(process.platform) },
+    () => {
+      const recent = createRecentFiles(listFile);
+      recent.add("files", song("Song.m4a"));
+      recent.forget(song("song.M4A"));
+      assert.deepEqual(recent.list().files, []);
+    },
+  );
+
   test("clearing empties both lists", () => {
     const recent = createRecentFiles(listFile);
     recent.add("files", song("a.mp3"));

@@ -28,6 +28,10 @@
 //
 // One window's session is on disk at a time. When another's takes its
 // place, the first is told (`onDisplaced`): what it had kept isn't any more.
+// While the window it belongs to is open (it wrote it, or reopened it),
+// another window (a packaged EarBee started again opens one) isn't offered
+// it, can't reopen it and doesn't get its changes: both would then edit the
+// same project, and whichever saved last would throw the other's work away.
 //
 // Closing a window with Don't save throws its changes away here too: a
 // project is offered back as last saved, a song never saved isn't.
@@ -155,8 +159,24 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
   /** @type {Map<number, string>} */
   const pages = new Map();
   const discarded = new Set();
+  // The page that last reopened the last session (Reopen): until its own
+  // first write lands, the session is already that page's.
+  /** @type {Writer | null} */
+  let reopenedBy = null;
+  // Don't save in a window that goes on (dropChanges): the number of the
+  // last write it had sent by then, so none of those lands afterwards.
+  /** @type {Map<number, number>} */
+  const dropped = new Map();
   // Whether `writer`'s page is the one its window shows now.
   const isCurrent = (writer) => writer !== null && pages.get(writer.id) === writer.page;
+  // The page still open whose session the last session is (null: none):
+  // another window doesn't reopen it, nor take its changes (it may still
+  // save them, or throw them away).
+  const heldBy = () => (isCurrent(onDisk) ? onDisk : isCurrent(reopenedBy) ? reopenedBy : null);
+  const heldByOther = (sender) => {
+    const holder = heldBy();
+    return Boolean(sender) && holder !== null && holder.id !== sender.id;
+  };
 
   function read() {
     try {
@@ -173,6 +193,10 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
   // still runs.
   let latest = 0;
   let queue = /** @type {Promise<unknown>} */ (Promise.resolve());
+  // Whether write `number` of `owner` is no longer wanted: overtaken, or its
+  // window threw its changes away (as it closed, or as something else opened).
+  const stale = (number, owner) =>
+    number !== latest || discarded.has(owner?.id) || number <= (dropped.get(owner?.id) ?? 0);
 
   // The main process also serves the song or video to the page, so a write
   // never holds it up: asynchronous, one after the other. Except the last
@@ -191,14 +215,14 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
       return Promise.resolve(true);
     }
     const step = queue.then(async () => {
-      if (number !== latest || discarded.has(owner?.id)) return false;
+      if (stale(number, owner)) return false;
       try {
         await fs.promises.mkdir(folder, { recursive: true });
         await fs.promises.writeFile(temporary, text);
         // The check and the rename in one go (renameSync, quick): an
         // asynchronous rename could land after a final write that came
         // meanwhile, and put this older copy over it.
-        if (number !== latest || discarded.has(owner?.id)) return false;
+        if (stale(number, owner)) return false;
         fs.renameSync(temporary, file);
         landed(owner, data);
         return true;
@@ -214,6 +238,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
   function landed(owner, data) {
     const before = onDisk;
     onDisk = owner;
+    reopenedBy = null; // whoever reopened it, it's `owner`'s now
     named = data.stems?.file ?? null;
     if (before && !(owner && before.id === owner.id && before.page === owner.page)) displaced(before);
   }
@@ -259,6 +284,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
     named = null;
     if (onDisk) displaced(onDisk);
     onDisk = null;
+    reopenedBy = null;
     tidy();
   }
 
@@ -324,13 +350,45 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
     }
   }
 
+  // Opens `saved`, the last session, for `sender` (open(), once it's
+  // known no other window holds it).
+  async function openSaved(sender, saved) {
+    if (saved.project) {
+      if (!(await isFile(saved.project.path)))
+        return { ok: false, error: `“${path.basename(saved.project.path)}” isn't there any more.` };
+      const opened = await projectFiles.open(sender, saved.project.path);
+      if (!opened.ok) return opened;
+      const changedSince = (await fs.promises.stat(saved.project.path)).mtimeMs !== saved.project.mtimeMs;
+      if (changedSince) return { ...opened, session: {}, changedSince, stemsFrom: null };
+      return { ...opened, ...projectChanges(sender, saved, opened), changedSince };
+    }
+
+    if (!(await isFile(saved.media.path)))
+      return { ok: false, error: `“${saved.media.name}” isn't in ${path.dirname(saved.media.path)} any more.` };
+    const whole = saved.media.offset === 0 && saved.media.size === null;
+    const url = mediaFiles.share(
+      saved.media.path,
+      whole ? {} : { offset: saved.media.offset, size: saved.media.size, name: saved.media.name },
+    );
+    keepStems(sender, saved);
+    const sections = resolveStemsAudio(saved.sections, (marker) =>
+      marker === FROM_FILE ? stemsFromFile(saved) : null,
+    );
+    const stemsFrom = sections.stems?.stems && saved.sections?.stems?.stems?.audio === FROM_FILE ? FROM_FILE : null;
+    return { ok: true, kind: "media", media: { name: saved.media.name, url }, sections, stemsFrom };
+  }
+
   return {
     /**
-     * What the welcome screen offers: the name, when, the project's name
-     * (null: none) and whether it had unsaved changes; null if there's
-     * nothing to offer.
+     * What the welcome screen offers `sender`: the name, when, the
+     * project's name (null: none) and whether it had unsaved changes; null
+     * if there's nothing to offer, or it's another open window's session
+     * (a second window of a running EarBee). Without `sender`, whatever
+     * there is.
+     * @param {any} [sender]
      */
-    summary() {
+    summary(sender) {
+      if (heldByOther(sender)) return null;
       const saved = read();
       if (!saved) return null;
       return {
@@ -458,14 +516,15 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
 
     /**
      * The user closed `id`'s window with Don't save: what it threw away
-     * isn't offered back. If the last session is that window's, a project
-     * is kept as it was last saved (no changes, no place), and a song
-     * never saved is forgotten. Nothing more from that window is kept.
+     * isn't offered back. If the last session is that window's (it wrote
+     * it, or reopened it and hasn't written it yet), a project is kept as
+     * it was last saved (no changes, no place), and a song never saved is
+     * forgotten. Nothing more from that window is kept.
      * @param {number} id
      */
     discard(id) {
       discarded.add(id);
-      if (onDisk?.id !== id) return;
+      if (onDisk?.id !== id && reopenedBy?.id !== id) return;
       writeAsSaved(read(), null); // nobody's session now
     },
 
@@ -477,8 +536,12 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
      * @param {any} sender
      */
     dropChanges(sender) {
-      if (onDisk?.id !== sender.id) return;
-      writeAsSaved(read(), onDisk);
+      // Its writes still on their way don't land, whoever's session is on disk.
+      dropped.set(sender.id, latest);
+      // Its session: written by it, or reopened by it and not written yet.
+      const mine = onDisk?.id === sender.id ? onDisk : reopenedBy?.id === sender.id ? reopenedBy : null;
+      if (!mine) return;
+      writeAsSaved(read(), mine);
     },
 
     /**
@@ -499,32 +562,12 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
      * @param {any} sender
      */
     async open(sender) {
+      if (heldByOther(sender)) return { ok: false, error: "That session is open in another EarBee window." };
       const saved = read();
       if (!saved) return { ok: false, error: "There's no last session to open." };
-
-      if (saved.project) {
-        if (!(await isFile(saved.project.path)))
-          return { ok: false, error: `“${path.basename(saved.project.path)}” isn't there any more.` };
-        const opened = await projectFiles.open(sender, saved.project.path);
-        if (!opened.ok) return opened;
-        const changedSince = (await fs.promises.stat(saved.project.path)).mtimeMs !== saved.project.mtimeMs;
-        if (changedSince) return { ...opened, session: {}, changedSince, stemsFrom: null };
-        return { ...opened, ...projectChanges(sender, saved, opened), changedSince };
-      }
-
-      if (!(await isFile(saved.media.path)))
-        return { ok: false, error: `“${saved.media.name}” isn't in ${path.dirname(saved.media.path)} any more.` };
-      const whole = saved.media.offset === 0 && saved.media.size === null;
-      const url = mediaFiles.share(
-        saved.media.path,
-        whole ? {} : { offset: saved.media.offset, size: saved.media.size, name: saved.media.name },
-      );
-      keepStems(sender, saved);
-      const sections = resolveStemsAudio(saved.sections, (marker) =>
-        marker === FROM_FILE ? stemsFromFile(saved) : null,
-      );
-      const stemsFrom = sections.stems?.stems && saved.sections?.stems?.stems?.audio === FROM_FILE ? FROM_FILE : null;
-      return { ok: true, kind: "media", media: { name: saved.media.name, url }, sections, stemsFrom };
+      const reopened = await openSaved(sender, saved);
+      if (reopened.ok) reopenedBy = { id: sender.id, page: pages.get(sender.id) ?? "" };
+      return reopened;
     },
 
     /**
@@ -544,7 +587,7 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
       } catch {
         return null;
       }
-      if (!keptChangesApply(saved, { file: opened.path, mtimeMs, writerGone: !isCurrent(onDisk) })) return null;
+      if (!keptChangesApply(saved, { file: opened.path, mtimeMs, writerGone: heldBy() === null })) return null;
       return projectChanges(sender, saved, opened);
     },
 
@@ -625,7 +668,7 @@ function handleSessions(ipcMain, sessions) {
     sessions.write(event.sender, plain(request), { final: true }).catch(failed);
     event.returnValue = true;
   });
-  ipcMain.handle("session:summary", () => sessions.summary());
+  ipcMain.handle("session:summary", (event) => sessions.summary(event.sender));
   ipcMain.handle("session:open", (event) => answer(() => sessions.open(event.sender)));
   ipcMain.handle("session:forget", () => sessions.forget());
   ipcMain.handle("session:drop-changes", (event) => sessions.dropChanges(event.sender));

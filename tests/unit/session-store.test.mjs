@@ -488,6 +488,65 @@ describe("the last session", () => {
     assert.equal(sessionJson().unsaved, true);
   });
 
+  test("another window isn't offered a session whose window is still open, nor can reopen it", async () => {
+    const { store } = await keptProject();
+    const second = { id: 2 };
+    store.pageStarted(second, "q1");
+    assert.equal(store.summary(second), null, "a second window: no offer");
+    assert.equal(store.summary(sender)?.unsaved, true, "its own window still has it");
+    const refused = await store.open(second);
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /another EarBee window/);
+    store.closed(sender.id);
+    assert.equal(store.summary(second)?.unsaved, true, "once that window has gone");
+    assert.equal((await store.open(second)).ok, true);
+  });
+
+  test("reopened in one window: not offered to another, nor its changes, until that one has gone", async () => {
+    const { mediaFiles, projectFiles } = await keptProject();
+    const store = createSessionStore(folder, { mediaFiles, projectFiles }); // an earlier run's session
+    const second = { id: 2 };
+    store.pageStarted(sender, "p1");
+    store.pageStarted(second, "q1");
+    assert.equal((await store.open(sender)).ok, true);
+    assert.equal(store.summary(second), null);
+    assert.equal((await store.open(second)).ok, false);
+    const answer = await openWithKeptChanges(projectFiles, store)(second, projectFile);
+    assert.equal(answer.session, undefined, "File › Open in the second window: as saved");
+    store.closed(sender.id);
+    assert.equal(store.summary(second)?.unsaved, true);
+  });
+
+  test("Don't save after reopening, before the window's first write: the project as last saved", async () => {
+    const { mediaFiles, projectFiles } = await keptProject();
+    const store = createSessionStore(folder, { mediaFiles, projectFiles });
+    store.pageStarted(sender, "p1");
+    assert.equal((await store.open(sender)).ok, true);
+    store.dropChanges(sender);
+    assert.equal(sessionJson().unsaved, false);
+    assert.deepEqual(sessionJson().sections, {});
+  });
+
+  test("Don't save while that window's write is on its way, another's session on disk: it doesn't land", async () => {
+    const { store, mediaFiles } = setup();
+    const url = mediaFiles.share(songFile);
+    const theirs = { id: 5 };
+    store.pageStarted(theirs, "t1");
+    store.pageStarted(sender, "p1");
+    const step = (n) => sections({ step: { version: 1, n } });
+    await store.write(theirs, { mediaUrl: url, sections: step(5), unsaved: false, page: "t1" });
+    const mine = store.write(sender, { mediaUrl: url, sections: step(1), unsaved: true, page: "p1" });
+    store.dropChanges(sender); // before its write has landed
+    assert.equal(await mine, false);
+    assert.equal(sessionJson().sections.step.n, 5, "the other window's session, as it was");
+    assert.equal(sessionJson().unsaved, false, "the changes thrown away aren't kept");
+    assert.equal(
+      await store.write(sender, { mediaUrl: url, sections: step(2), unsaved: true, page: "p1" }),
+      true,
+      "its next session is kept as usual",
+    );
+  });
+
   test("keptChangesApply: the project, unsaved, unchanged, its writer gone", () => {
     const saved = parseSession({
       format: "earbee-session",

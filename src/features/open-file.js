@@ -45,13 +45,25 @@ import { setLoopRegion } from "./playback.js";
 import { resetMarks } from "./marks.js";
 
 // The current load, while one runs; the UI is locked, so loads never
-// overlap. Cancel aborts it.
+// overlap. Cancel aborts it. `loadDone` settles once the last load has
+// ended, its tidying up included.
 /** @type {AbortController | null} */
 let loading = null;
+let loadDone = Promise.resolve();
 
 export const isLoading = () => loading !== null;
 
 const cancelLoading = () => loading?.abort();
+
+/**
+ * Cancels the load running, if any; resolves once it has ended (closing
+ * the window: what's open is then the file from before it, or the new one
+ * if it had got too far to stop).
+ */
+export async function stopLoading() {
+  cancelLoading();
+  await loadDone;
+}
 
 const isAbort = (error) => error instanceof DOMException && error.name === "AbortError";
 
@@ -221,23 +233,27 @@ export async function loadMediaFile(media, signal) {
 // AbortError) quietly returns to what was there before. `task` gets the
 // AbortSignal that Cancel triggers.
 /** @param {string} name @param {(signal: AbortSignal) => Promise<void>} task */
-export async function withLoading(name, task) {
-  if (loading) return;
+export function withLoading(name, task) {
+  if (loading) return Promise.resolve();
 
   const controller = new AbortController();
   loading = controller;
   clearMessage();
   setLoading(name);
 
-  try {
-    await task(controller.signal);
-  } catch (error) {
-    if (!isAbort(error)) reportError(error);
-  } finally {
-    loading = null;
-    setLoading(null);
-    renderTransportState(player.transport.state);
-  }
+  const done = (async () => {
+    try {
+      await task(controller.signal);
+    } catch (error) {
+      if (!isAbort(error)) reportError(error);
+    } finally {
+      loading = null;
+      setLoading(null);
+      renderTransportState(player.transport.state);
+    }
+  })();
+  loadDone = done;
+  return done;
 }
 
 // The Cancel buttons on the loading screen and overlay, for files and

@@ -37,7 +37,7 @@ import { beatEvents } from "../beats.js";
 import { importChapters } from "../marks.js";
 import { stemsStage } from "../stems/index.js";
 import { tuningEvents } from "../tuning.js"; // Tuning (src/features/tuning.js)
-import { isLoading, loadMediaFile, withLoading } from "../open-file.js";
+import { isLoading, loadMediaFile, stopLoading, withLoading } from "../open-file.js";
 import {
   bindLastSession,
   changesThrownAway,
@@ -45,6 +45,7 @@ import {
   bridge as lastSession,
   projectSaved,
   sessionStarted,
+  stemsMark,
 } from "./last-session.js";
 import { SECTIONS } from "./sections.js";
 
@@ -537,6 +538,7 @@ async function writeNow(where, { quiet = false }) {
   // made while it's being written stays unsaved.
   const sections = captureProject();
   const state = dirtyingState();
+  const stemsSaved = { mark: stemsMark(), section: sections.stems ?? null }; // which stems it saves
   const result = await bridge.save({
     file,
     mediaUrl: session.mediaUrl,
@@ -560,7 +562,7 @@ async function writeNow(where, { quiet = false }) {
   autosaveError = "";
   failedState = null;
   markSaved(state);
-  projectSaved();
+  projectSaved(stemsSaved);
   if (!quiet) notify("Project saved", result.path);
   return true;
 }
@@ -657,9 +659,15 @@ export function bindProject() {
   // Closing with unsaved changes, and Save chosen (or the project saves
   // itself): saved, then closed. If it couldn't be written, the main
   // process asks Save / Don't save / Cancel, so it can still be left.
-  // (Save As canceled: the window just stays open.)
+  // (Save As canceled: the window just stays open.) A file still loading
+  // stops first: a save waits for nothing to be loading, and closing means
+  // the new file isn't wanted. What's open then is the file from before
+  // it (saved as asked), or the new one, which has nothing unsaved.
   bridge.onSaveThenClose(
     guarded(async () => {
+      await stopLoading();
+      checkDirty();
+      if (!session.dirty) return bridge.close();
       if (!session.path) {
         const outcome = await askSaveAs();
         if (outcome === "saved") bridge.close();

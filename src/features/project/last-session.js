@@ -38,6 +38,7 @@ import { dom, element, onClick } from "../../ui/dom.js";
 import { beatEvents } from "../beats.js";
 import { tuningEvents } from "../tuning.js"; // Tuning (src/features/tuning.js)
 import { stemsRevision, stemsStage, stemsToSave, whenPrepared } from "../stems/index.js";
+import { coveredLength } from "../stems/spans.js";
 import { SECTIONS } from "./sections.js";
 
 /**
@@ -70,8 +71,14 @@ let current = () => /** @type {OpenNow} */ ({ mediaUrl: null, unsaved: false, st
 
 // The stems' bytes the session can name, and where they are: their
 // revision (features/stems/: it changes whenever new stems are separated,
-// not when they're loaded) and "project" or "file". Null: none yet.
-/** @type {{ revision: number, from: StemsFrom } | null} */
+// not when they're loaded), how much of the song they cover (`covered`;
+// null: whatever was brought back, which a revision alone tells apart) and
+// "project" or "file". A separation goes on with the same revision, so a
+// project saved while separating has fewer stems than there are later:
+// `section` is its stems section as saved, which the session names until
+// the rest are copied. Null: none yet.
+/** @typedef {{ revision: number, covered: number | null }} StemsMark */
+/** @type {(StemsMark & { from: StemsFrom, section?: Record<string, any> | null }) | null} */
 let named = null;
 // The stems section as last kept, for while stems are loading (they have
 // nothing to save until they've loaded, but they're still the session's).
@@ -81,21 +88,46 @@ let lastWritten = "";
 // The write of `lastWritten`: whether it landed (a skipped write, the same
 // again, waits for it before saying it's kept).
 let lastLanded = Promise.resolve(false);
+// Writes sent and not answered yet: while there are, the page going writes
+// its final copy even if it's the same (the main process may not have got
+// to write it before the app quits).
+let inFlight = 0;
 let copying = false;
 let sessions = 0; // counts the sessions started: a copy for an earlier one stops
 
 /* ---------- What is kept ---------- */
 
-// The stems section with its audio named by `from` (or none, if it can't be).
+/**
+ * The stems there are to save now: their revision and how much they cover
+ * (null: none). Taken with what a project saves, it says which stems it saved.
+ * @returns {StemsMark | null}
+ */
+export function stemsMark() {
+  const saved = stemsToSave();
+  return saved ? { revision: saved.revision, covered: coveredLength(saved.covered ?? []) } : null;
+}
+
+// Whether `named` names the stems there are now (all of them).
+function namesStemsNow() {
+  if (!named || named.revision !== stemsRevision().revision) return false;
+  return named.covered === null || named.covered === stemsMark()?.covered;
+}
+
+// The stems section with its audio named by `from` (or none, if it can't
+// be); `complete` is false if the stems there are aren't all named.
+/** @returns {{ section: Record<string, any>, complete: boolean } | null} */
 function stemsSectionNow() {
   const section = SECTIONS.find((each) => each.id === "stems");
   if (!section) return null;
-  if (stemsStage() === "load" && keptStems) return keptStems;
+  if (stemsStage() === "load" && keptStems) return { section: keptStems, complete: true };
   const data = { ...section.capture(), version: section.version };
-  if (!data.stems) return data;
-  if (named && named.revision === stemsRevision().revision)
-    return { ...data, stems: { ...data.stems, audio: named.from } };
-  return { ...data, stems: null }; // new stems, not copied yet
+  if (!data.stems) return { section: data, complete: true };
+  if (named && namesStemsNow())
+    return { section: { ...data, stems: { ...data.stems, audio: named.from } }, complete: true };
+  // More separated since the project was saved: the stems as saved, until the rest are copied.
+  if (named?.section?.stems && named.revision === stemsRevision().revision)
+    return { section: { ...named.section, stems: { ...named.section.stems, audio: named.from } }, complete: false };
+  return { section: { ...data, stems: null }, complete: false }; // new stems, not copied yet
 }
 
 // Every section's saved form; `complete` is false if the stems that are
@@ -108,11 +140,11 @@ function capture() {
     sections[section.id] = { ...section.capture(), version: section.version };
   }
   const stems = stemsSectionNow();
-  if (stems) sections.stems = stems;
-  // (Stems there are, but not named here: new ones, being prepared or not
-  // copied yet. `mix` is null without stems.)
+  if (stems) sections.stems = stems.section;
+  // (Stems there are, but not all named here: new ones, being prepared or
+  // not copied yet. `mix` is null without stems.)
   const hasStems = stemsRevision().mix !== null;
-  const complete = !hasStems || Boolean(/** @type {Record<string, any> | null} */ (stems)?.stems);
+  const complete = !hasStems || Boolean(stems?.complete && stems.section.stems);
   return { sections, complete };
 }
 
@@ -133,13 +165,15 @@ async function write() {
   const text = JSON.stringify(now.request);
   if (text !== lastWritten) {
     lastWritten = text;
+    inFlight++;
     lastLanded = bridge
       .write(now.request)
       .catch(() => false)
       .then((landed) => {
         if (!landed && lastWritten === text) lastWritten = ""; // again, next time
         return landed;
-      });
+      })
+      .finally(() => inFlight--);
   }
   if (await lastLanded) journalEvents.emit("kept", { state: now.state, complete: now.complete });
 }
@@ -185,7 +219,7 @@ async function untilPaused() {
 function copyStemsSoon() {
   if (copying || !bridge || stemsStage() !== "ready") return;
   const { revision } = stemsRevision();
-  if (named?.revision === revision || player.transport.playing) return;
+  if (namesStemsNow() || player.transport.playing) return;
   copying = true;
   copyStems(revision, sessions)
     .catch((error) => console.warn("Couldn't keep the stems for the last session:", error))
@@ -198,11 +232,12 @@ function copyStemsSoon() {
 // away what it wrote) if newer stems come or another session starts
 // meanwhile: those are copied instead, or have stems of their own.
 async function copyStems(revision, session) {
-  // (Nor once the project has them: saved meanwhile, it names its own.)
-  const wanted = () => sessions === session && stemsRevision().revision === revision && named?.revision !== revision;
+  // (Nor once the project has them all: saved meanwhile, it names its own.)
+  const wanted = () => sessions === session && stemsRevision().revision === revision && !namesStemsNow();
   await whenPrepared();
   const saved = stemsToSave();
   if (!saved || saved.revision !== revision || !bridge || !wanted()) return;
+  const covered = coveredLength(saved.covered ?? []);
   const stems = Object.entries(saved.audio ?? {}).filter(([, bytes]) => ArrayBuffer.isView(bytes));
   if (stems.length !== saved.ids.length) return; // not bytes (a project's, as they came): nothing to copy
   const begun = await bridge.beginStems();
@@ -222,7 +257,7 @@ async function copyStems(revision, session) {
     if (!ended) await bridge.abortStems(begun.token).catch(() => {});
   }
   if (!ended || !wanted()) return;
-  named = { revision, from: "file" };
+  named = { revision, covered, from: "file" };
   scheduleWrite(0);
 }
 
@@ -236,19 +271,25 @@ async function copyStems(revision, session) {
  */
 export function sessionStarted({ stems = null, stemsFrom = null } = {}) {
   sessions++;
-  named = stemsFrom && stems?.stems ? { revision: stemsRevision().revision, from: stemsFrom } : null;
+  named = stemsFrom && stems?.stems ? { revision: stemsRevision().revision, covered: null, from: stemsFrom } : null;
   keptStems = named && stems ? { ...stems, stems: { ...stems.stems, audio: stemsFrom } } : null;
   lastWritten = "";
   scheduleWrite(0);
 }
 
 /**
- * The project was saved: its stems are in it now. Kept again even if
- * nothing else changed: the session records when the project was saved,
- * and a project saved since it was kept opens as saved.
+ * The project was saved: the stems it saved are in it now (`saved`: which
+ * ones, stemsMark() and the stems section, taken as it was written; more
+ * may have been separated while it was). Kept again even if nothing else
+ * changed: the session records when the project was saved, and a project
+ * saved since it was kept opens as saved.
+ * @param {{ mark: StemsMark | null, section: Record<string, any> | null }} saved
  */
-export function projectSaved() {
-  if (stemsToSave()) named = { revision: stemsRevision().revision, from: "project" };
+export function projectSaved({ mark, section }) {
+  // (Kept without the bytes, which the project has: the session names them "project".)
+  const stems = section?.stems;
+  if (mark)
+    named = { ...mark, from: "project", section: section && { ...section, stems: stems && { ...stems, audio: null } } };
   lastWritten = "";
   scheduleWrite(0);
 }
@@ -330,7 +371,7 @@ export async function bindLastSession({ session, open }) {
   }, CONFIG.session.playingInterval);
   window.addEventListener("pagehide", () => {
     const now = snapshot();
-    if (now && JSON.stringify(now.request) !== lastWritten) bridge.writeFinal(now.request);
+    if (now && (JSON.stringify(now.request) !== lastWritten || inFlight > 0)) bridge.writeFinal(now.request);
   });
 
   const summary = await bridge.summary().catch(() => null);

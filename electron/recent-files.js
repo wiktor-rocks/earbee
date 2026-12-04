@@ -17,6 +17,7 @@ const fs = require("fs");
 const path = require("path");
 const { CONFIG } = require("../src/config.js");
 const { answer, isFile } = require("./project-files");
+const { samePath } = require("./paths");
 
 const VERSION = 1;
 const EMPTY = { projects: [], files: [] };
@@ -109,8 +110,11 @@ function createRecentFiles(file, { max = CONFIG.recent.max } = {}) {
      */
     forget(file) {
       const lists = read();
-      const without = (list) => list.filter((item) => item !== file);
-      if (lists.projects.includes(file) || lists.files.includes(file))
+      // As the system compares paths (letter case on Windows and macOS), as
+      // the list of unsaved downloads does.
+      const isThatFile = (item) => samePath(item, file);
+      const without = (list) => list.filter((item) => !isThatFile(item));
+      if (lists.projects.some(isThatFile) || lists.files.some(isThatFile))
         write({ projects: without(lists.projects), files: without(lists.files) });
     },
 
