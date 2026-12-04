@@ -7,6 +7,7 @@ import {
   consoleEntry,
   describe,
   formatLog,
+  mergeEntries,
   parseLog,
   stamp,
   storedLog,
@@ -74,6 +75,33 @@ test("appendEntry counts the same entry again instead of adding it", () => {
   log = appendEntry(appendEntry(log, later(entry("c")), 10), later(entry("b", "warning")), 10);
   assert.equal(log.length, 4);
   assert.equal(log[3].repeat, undefined);
+});
+
+test("mergeEntries: two windows' entries are both kept, in time order", () => {
+  const at = (text, time, kind = "done") => ({ time, kind, text });
+  // Both windows read [e1]; A stored [e1, e2]; B stores now, adding only its own e3.
+  const stored = [at("e1", 1), at("e2", 3)];
+  const merged = mergeEntries(stored, [at("e3", 2)], 10);
+  assert.deepEqual(
+    merged.map((each) => each.text),
+    ["e1", "e3", "e2"],
+  );
+  assert.equal(stored.length, 2, "the stored log it's given isn't changed");
+});
+
+test("mergeEntries counts a repeat, trims to `max`, and adds to an empty (cleared) log", () => {
+  const at = (text, time) => ({ time, kind: "warning", text });
+  const repeated = mergeEntries([at("same", 1)], [at("same", 2)], 10);
+  assert.equal(repeated.length, 1);
+  assert.equal(repeated[0].repeat, 2);
+  assert.deepEqual(
+    mergeEntries([at("a", 1), at("b", 2)], [at("c", 3)], 2).map((each) => each.text),
+    ["b", "c"],
+  );
+  assert.deepEqual(
+    mergeEntries([], [at("after clear", 5)], 10).map((each) => each.text),
+    ["after clear"],
+  );
 });
 
 test("describe: an Error's stack, then its causes", () => {

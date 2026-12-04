@@ -33,10 +33,19 @@ test("addSearch keeps the newest `max`", () => {
   assert.equal(history[19].text, "s5");
 });
 
-test("removeSearch takes out one entry", () => {
+test("removeSearch takes out that search, wherever it is now", () => {
   const history = [search("a"), search("b"), search("c")];
-  assert.deepEqual(texts(removeSearch(history, 1)), ["a@youtube", "c@youtube"]);
+  assert.deepEqual(texts(removeSearch(history, search("b"))), ["a@youtube", "c@youtube"]);
   assert.equal(history.length, 3);
+  // Another window added one meanwhile: "b" is further down, and still the one removed.
+  const changed = [search("new"), ...history];
+  assert.deepEqual(texts(removeSearch(changed, search("b"))), ["new@youtube", "a@youtube", "c@youtube"]);
+  assert.deepEqual(texts(removeSearch(history, search("  B "))), ["a@youtube", "c@youtube"], "spaces and case aside");
+  assert.deepEqual(
+    texts(removeSearch(history, search("b", "soundcloud"))),
+    texts(history),
+    "another site's is another",
+  );
 });
 
 test("parseHistory reads back what was stored", () => {

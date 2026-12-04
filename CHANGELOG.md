@@ -43,6 +43,35 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-04: Fixes from a second code review: two windows' log and searches, Don't save while loading, the download's quality, stderr lines, limits in CONFIG
+
+A second code review of `dev` found three bugs and four small things; all seven are fixed.
+
+1. **Two windows overwrote each other's notification log and recent searches.** Each page read the stored log once and wrote its whole copy back, so whichever window stored last took out the other's entries. A packaged EarBee started again opens a second window, so this is common.
+   - **Now:** the stored log is the one copy every window shares. Each page keeps only its own entries not stored yet (`pending`); storing reads the log again and adds them (`mergeEntries`, in time order, repeats counted). Another window storing (the `storage` event) makes the page read it again, so an open Settings › Notifications updates. Clear empties it for every window. Copy and Report a bug read it fresh (`notificationLog({ fresh: true })`).
+   - The recent searches are read from storage each time (at most 20), redrawn when another window changes them, and removed by the search itself (`removeSearch(history, search)`), not by their place in the list.
+   - **Where:** `src/ui/toast.js`, `mergeEntries` in `src/core/notification-log.js`, `src/features/notification-log.js` (Copy), the search history in `src/features/download.js`, `removeSearch` in `src/core/search-history.js`.
+2. **The main process's problems reached only one window.** With the shared log (1), the page that gets an entry stores it once, and the other windows see it from there; sending it to every window would log it once per window. Only the comment changed.
+   - **Where:** the top of `electron/main-log.js`.
+3. **After Don't save, the changes thrown away could be kept again** while the next file was still downloading or loading: the old project was still what was open, so a click or the 30-second write while playing kept it, unsaved. After a crash then, opening the project brought them back.
+   - **Now:** `changesThrownAway` records what was thrown away (the media and its dirtying state). Nothing is kept while that is still exactly what is open; once it changes (the next file never came, and it's being worked on), or another session starts, it's kept as usual.
+   - **Where:** `src/features/project/last-session.js` (`thrownAway`, `write`, the `pagehide` write, `sessionStarted`).
+4. **"Downloaded … at 480p, the best this video has" could be untrue:** the format choice prefers H.264, and above 1080p it skips heights in between. It now says only what it got: "Downloaded “…” at 480p (you chose up to 1080p)".
+   - **Where:** `src/features/download.js`; the check in `tests/e2e/09-downloads.cjs`.
+5. **A final session write that failed left its temporary file** in the last-session folder (a file held by a virus scanner, on Windows). Now it's removed, as the background writes' are.
+   - **Where:** `writeFile` in `electron/session-store.js`.
+6. **A utility process's stderr line could be cut in two** in the log, if it came in pieces more than half a second apart. Now text after the last line break waits for the rest of its line; if nothing more comes for another gap, it goes as it is. `\r` counts as a line break.
+   - **Where:** `forwardStderr` in `electron/main-log.js`.
+7. **Limits in code, not CONFIG** (AGENTS.md › Conventions): `CONFIG.downloads` (`keptMax`, `beatMs`, `staleMs`), `CONFIG.session.othersKeptMs`, `CONFIG.notifications.mainWaitingMax` and `stderrGapMs`.
+   - **Where:** `src/config.js`; read in `electron/unsaved-downloads.js`, `electron/session-store.js`, `electron/main-log.js`.
+
+- **Why:** the owner asked for all seven to be fixed.
+- **Verified by:**
+  - `npm run check`; `npm run test:unit` (567 pass, 2 skipped). New unit tests: `mergeEntries` (two windows' entries both kept, in time order; a repeat counted; trimmed; after Clear); `removeSearch` by the search, after another window changed the list; a stderr line in two pieces is one line, and one with no newline still goes; a failed final write leaves no `.tmp`.
+  - `TB_TOPICS=03,09,13,16,23,24 npm test`: 302 e2e pass (topic 09 checks the new wording), smoke 48 pass.
+  - A throwaway Electron script: a `localStorage` change in one `file://` window fires the `storage` event in another (and not in its own), as the shared log relies on.
+  - **Not run:** the full `npm test`. Not covered by a test: fix 3 (Don't save, then a long download), and two real EarBee windows sharing the log and the searches. Not tried by hand.
+
 ## 2026-12-04: The From YouTube dialog keeps its size
 
 - **What:** the From YouTube dialog is the same size from the moment it opens, whatever it shows: typing, the recent searches, "Searching…", results and Show more no longer resize it.

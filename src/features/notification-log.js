@@ -99,7 +99,7 @@ async function header(from) {
  * @param {string} [from] where it was copied from, for its header
  */
 export async function copyLog(from = "Settings › Notifications") {
-  const text = formatLog(notificationLog(), await header(from));
+  const text = formatLog(notificationLog({ fresh: true }), await header(from));
   const bridge = /** @type {any} */ (window).earbee;
   if (bridge?.copyText) await bridge.copyText(text);
   else await navigator.clipboard.writeText(text);

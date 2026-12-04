@@ -9,6 +9,11 @@
 // the next page to ask gets them. So the log also says why the page
 // crashed (system.js logs it) once the reloaded page is up.
 //
+// One page is enough, even with several windows open: the log the pages
+// keep is one, in the browser's storage, which each page adds its new
+// entries to (src/ui/toast.js), so the other windows see an entry once
+// it's stored. Sent to every page, it would be logged once per window.
+//
 // forwardStderr does the same for a utility process (the beat model, the
 // stems): its stderr, a burst of lines at a time, as one warning.
 //
@@ -17,6 +22,7 @@
 // from src/core/bug-report.js, so the page can't open any other.
 const util = require("util");
 const { reportLink } = require("../src/core/bug-report.js");
+const { CONFIG } = require("../src/config.js");
 
 /** @typedef {{ time: number, kind: "warning" | "error", text: string, detail?: string }} MainLogEntry */
 
@@ -49,7 +55,7 @@ function entryFor(args) {
 /**
  * @param {{ max?: number, now?: () => number }} [options]
  */
-function createMainLog({ max = 100, now = Date.now } = {}) {
+function createMainLog({ max = CONFIG.notifications.mainWaitingMax, now = Date.now } = {}) {
   /** @type {MainLogEntry[]} */
   let waiting = [];
   /** The pages that asked, oldest first. @type {Set<Electron.WebContents>} */
@@ -141,30 +147,47 @@ function report(text, detail) {
 /**
  * A utility process's stderr as warnings, "<name>: <first line>" with the
  * rest as the detail; lines that come together (within `gapMs`) are one.
- * The process must be forked with stderr piped.
+ * A line whose end hasn't come yet (a long one, written in pieces) waits
+ * for it, so it isn't cut in two; if nothing more comes for another gap,
+ * it goes as it is (a message with no newline at the end). The process
+ * must be forked with stderr piped.
  * @param {{ stderr?: NodeJS.ReadableStream | null }} child
  * @param {string} name
  * @param {{ gapMs?: number, warn?: (...args: unknown[]) => void }} [options]
  */
-function forwardStderr(child, name, { gapMs = 500, warn = report } = {}) {
+function forwardStderr(child, name, { gapMs = CONFIG.notifications.stderrGapMs, warn = report } = {}) {
   if (!child.stderr) return;
   let text = "";
   let timer = null;
-  const flush = () => {
+  let holding = false; // the timer is the wait for a line's end
+  const flush = (all = false) => {
     timer = null;
-    const lines = text.split(/\r?\n/).filter((line) => line.trim());
-    text = "";
+    holding = false;
+    const end = all ? text.length : Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r")) + 1;
+    const ready = text.slice(0, end);
+    text = text.slice(end);
+    if (text) {
+      holding = true;
+      timer = setTimeout(() => flush(true), gapMs);
+    }
+    const lines = ready.split(/\r\n|\r|\n/).filter((line) => line.trim());
     if (!lines.length) return;
     const [first, ...rest] = lines;
     warn(`${name}: ${first}`, rest.length ? rest.join("\n") : undefined);
   };
   child.stderr.on("data", (chunk) => {
     text += String(chunk);
+    // The rest of a line that was waiting: a gap from now, as for any burst.
+    if (holding) {
+      clearTimeout(timer);
+      timer = null;
+      holding = false;
+    }
     timer ??= setTimeout(flush, gapMs);
   });
   child.stderr.on("end", () => {
     if (timer) clearTimeout(timer);
-    flush();
+    flush(true);
   });
 }
 

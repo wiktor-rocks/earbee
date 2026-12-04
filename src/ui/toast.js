@@ -22,7 +22,7 @@
 import { CONFIG } from "../config.js";
 import { player } from "../context.js";
 import { createEmitter } from "../core/emitter.js";
-import { appendEntry, parseLog, storedLog } from "../core/notification-log.js";
+import { appendEntry, mergeEntries, parseLog, storedLog } from "../core/notification-log.js";
 import { getPrefs } from "./prefs.js";
 import { readStored, store } from "./storage.js";
 
@@ -112,11 +112,20 @@ function trim() {
 
 /* ---------- The log ---------- */
 
+// One log for every window, in the browser's storage: each page adds its
+// own new entries to it (`pending`, as they came) when it stores, reading
+// it again first, and never writes back a copy of its own, which would
+// take out what another window had stored meanwhile. `log` is what this
+// page shows: the stored log as last read, with `pending` in it; read
+// again when another window stores (the storage event).
 const changes = createEmitter();
 /** @type {LogEntry[] | null} */
 let log = null;
+/** @type {LogEntry[]} */
+let pending = [];
 
-const loadLog = () => (log ??= parseLog(readStored(LOG_KEY), CONFIG.notifications.logMax));
+const readLog = () => parseLog(readStored(LOG_KEY), CONFIG.notifications.logMax);
+const loadLog = () => (log ??= mergeEntries(readLog(), pending, CONFIG.notifications.logMax));
 
 // Written to storage at once for an error (the page may be about to
 // crash), but once a second at most: errors that keep coming wait like
@@ -134,7 +143,9 @@ let errorSaved = -Infinity; // when an error was last written at once
 function save() {
   clearTimeout(storeTimer);
   storeTimer = 0;
-  store(LOG_KEY, storedLog(loadLog(), CONFIG.notifications.storeMax));
+  log = mergeEntries(readLog(), pending, CONFIG.notifications.logMax);
+  pending = [];
+  store(LOG_KEY, storedLog(log, CONFIG.notifications.storeMax));
 }
 function saveWhenPaused() {
   storeTimer = 0;
@@ -144,7 +155,13 @@ function saveWhenPaused() {
 function saveSoon() {
   storeTimer ||= setTimeout(saveWhenPaused, CONFIG.notifications.saveAfterMs);
 }
-window.addEventListener("pagehide", () => storeTimer && save());
+window.addEventListener("pagehide", () => pending.length && save());
+// Another window stored the log (or cleared it): read again when next shown.
+window.addEventListener("storage", (event) => {
+  if (event.key !== LOG_KEY && event.key !== null) return; // (null: all storage cleared)
+  log = null;
+  changes.emit("change");
+});
 
 /** @param {string} text @param {number} max */
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
@@ -159,6 +176,7 @@ export function logEntry({ kind, text, detail, time = Date.now() }) {
     const next = { time, kind, text: clip(String(text), CONFIG.notifications.textMax) };
     if (detail) next.detail = clip(String(detail), CONFIG.notifications.detailMax);
     log = appendEntry(loadLog(), next, CONFIG.notifications.logMax);
+    pending = [...pending, next].slice(-CONFIG.notifications.logMax);
     const atOnce = kind === "error" && !player.transport?.playing;
     if (atOnce && Date.now() - errorSaved >= CONFIG.notifications.saveAfterMs) {
       errorSaved = Date.now();
@@ -181,12 +199,25 @@ const record = (kind, text, detail) => logEntry({ kind, text, detail });
  */
 export const logProblem = (text, detail) => record("warning", text, detail);
 
-/** Oldest first. @returns {readonly LogEntry[]} */
-export const notificationLog = () => loadLog();
+/**
+ * Oldest first. `fresh`: read from storage again first (Copy, a bug
+ * report: what the other windows have stored too, even if this page
+ * missed their storage event).
+ * @param {{ fresh?: boolean }} [options]
+ * @returns {readonly LogEntry[]}
+ */
+export function notificationLog({ fresh = false } = {}) {
+  if (fresh) log = null;
+  return loadLog();
+}
 
+/** Empties the log, every window's (they hear of it through the storage event). */
 export function clearNotificationLog() {
+  clearTimeout(storeTimer);
+  storeTimer = 0;
   log = [];
-  save();
+  pending = [];
+  store(LOG_KEY, storedLog(log, CONFIG.notifications.storeMax));
   changes.emit("change");
 }
 

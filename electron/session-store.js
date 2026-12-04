@@ -43,6 +43,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { CONFIG } = require("../src/config.js");
 const project = require("../src/project/format.js");
 const { answer, isFile } = require("./project-files");
 const { samePath } = require("./paths");
@@ -56,7 +57,7 @@ const STEMS_SUFFIX = ".bin";
 const FROM_PROJECT = "project";
 const FROM_FILE = "file";
 // How long a stems file another EarBee made is left alone, unnamed.
-const OTHERS_KEPT_MS = 24 * 60 * 60 * 1000;
+const OTHERS_KEPT_MS = CONFIG.session.othersKeptMs;
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isStemsName = (name) =>
@@ -208,9 +209,13 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
     const text = JSON.stringify(data);
     const temporary = `${file}.${process.pid}-${number}.tmp`;
     if (final) {
-      fs.mkdirSync(folder, { recursive: true });
-      fs.writeFileSync(temporary, text);
-      fs.renameSync(temporary, file);
+      try {
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(temporary, text);
+        fs.renameSync(temporary, file);
+      } finally {
+        fs.rmSync(temporary, { force: true }); // left only if it failed
+      }
       landed(owner, data);
       return Promise.resolve(true);
     }

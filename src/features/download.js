@@ -97,11 +97,14 @@ async function downloadLink(url, kind, maxHeight) {
       chapters: withChapters ? (result.chapters ?? []) : [],
     });
     showNotice(notices.join(" "));
-    // A video with less than the quality chosen says so: that's all it has.
+    // A video with less than the quality chosen says so. Only what it got:
+    // not "the best it has", which the choice can't promise (H.264 comes
+    // first, and above 1080p, heights in between are skipped:
+    // electron/downloader.js, videoFormat).
     const lower = kind === "video" && result.height && result.height < maxHeight;
     notify(
       lower
-        ? `Downloaded “${result.name}” at ${result.height}p, the best this video has`
+        ? `Downloaded “${result.name}” at ${result.height}p (you chose up to ${maxHeight}p)`
         : `Downloaded “${result.name}”`,
       result.path,
     );
@@ -359,22 +362,22 @@ function cancelSearch() {
 // The words searched and where, newest first, kept between runs in the
 // browser's storage (CONFIG.search.historyMax of them; core/search-history.js
 // says what counts as the same search). A search is kept once it has
-// answered, even with no results; a failed or canceled one isn't.
+// answered, even with no results; a failed or canceled one isn't. One
+// history for every window: read from storage each time (it's small), and
+// changed from what's stored, so no window writes over another's
+// searches; redrawn when another window changes it (the storage event).
 
 const HISTORY_KEY = "earbee.searchHistory";
-/** @type {import("../core/search-history.js").PastSearch[] | null} */
-let history = null;
 
 const pastSearches = () =>
-  (history ??= parseHistory(
+  parseHistory(
     readStored(HISTORY_KEY),
     CONFIG.search.historyMax,
     SEARCH_SOURCES.map((source) => source.id),
-  ));
+  );
 
 /** @param {import("../core/search-history.js").PastSearch[]} next */
 function saveHistory(next) {
-  history = next;
   store(HISTORY_KEY, JSON.stringify(next));
   renderHistory();
   updateSearchMode();
@@ -405,7 +408,7 @@ function renderHistory() {
     remove.setAttribute("aria-label", `Remove “${search.text}” from history`);
     onClick(remove, () => {
       const at = historyButtons().indexOf(/** @type {any} */ (document.activeElement));
-      saveHistory(removeSearch(pastSearches(), index));
+      saveHistory(removeSearch(pastSearches(), search)); // (by the search: another window may have changed the list)
       // Focus stays in the list (or goes back to the box when it's empty).
       const left = historyButtons();
       (left[Math.min(Math.max(at, index), left.length - 1)] ?? dom.downloadUrl).focus();
@@ -476,6 +479,11 @@ function bindSearch(onPick) {
   );
   dom.downloadUrl.addEventListener("input", updateSearchMode);
   renderHistory();
+  window.addEventListener("storage", (event) => {
+    if (event.key !== HISTORY_KEY && event.key !== null) return;
+    renderHistory();
+    updateSearchMode();
+  });
   onClick(dom.searchHistoryClear, () => {
     saveHistory([]);
     dom.downloadUrl.focus();

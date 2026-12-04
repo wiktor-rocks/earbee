@@ -423,7 +423,7 @@ module.exports = async function (h) {
     check(
       "a video below the chosen quality says so when downloaded",
       (await toasts()).some(
-        (t) => t.text === "Downloaded “Test Song “Quotes” Slashes [fakeId123].mp4” at 480p, the best this video has",
+        (t) => t.text === "Downloaded “Test Song “Quotes” Slashes [fakeId123].mp4” at 480p (you chose up to 1080p)",
       ),
       JSON.stringify(await toasts()),
     );

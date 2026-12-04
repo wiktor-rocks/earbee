@@ -42,6 +42,18 @@ export function appendEntry(log, entry, max) {
 }
 
 /**
+ * The stored log with `added` (a page's entries not stored yet, as they
+ * came) put in, each as appendEntry does: in time order, repeats counted,
+ * trimmed to the newest `max`. Each window adds only its own new entries
+ * to the log the windows share, so none writes over another's.
+ * @param {LogEntry[]} stored
+ * @param {readonly LogEntry[]} added
+ * @param {number} max
+ * @returns {LogEntry[]}
+ */
+export const mergeEntries = (stored, added, max) => added.reduce((log, entry) => appendEntry(log, entry, max), stored);
+
+/**
  * The log as it's stored: JSON, at most `maxChars` long (the browser's
  * storage is small, and a full log of stacks could fill it, after which
  * nothing new would be kept). Too long, the oldest entries' details go

@@ -22,12 +22,13 @@ export function addSearch(history, search, max) {
 }
 
 /**
- * The history without its `index`th entry.
+ * The history without `search` (the same search, as addSearch counts it:
+ * not by its place, which another window may have changed).
  * @param {PastSearch[]} history
- * @param {number} index
+ * @param {PastSearch} search
  * @returns {PastSearch[]}
  */
-export const removeSearch = (history, index) => history.filter((_, each) => each !== index);
+export const removeSearch = (history, search) => history.filter((each) => key(each) !== key(search));
 
 /**
  * The history stored as JSON, read back. Anything unreadable gives an

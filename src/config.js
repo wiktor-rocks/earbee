@@ -287,7 +287,10 @@ export const CONFIG = {
   // much of the browser's storage it may take (in characters: the oldest
   // details go first), and how long anything but an error waits to be
   // stored (a burst is one write). Its list: a detail longer than
-  // `foldedLines` shows folded; Copy reads "Copied" for `copiedMs`.
+  // `foldedLines` shows folded; Copy reads "Copied" for `copiedMs`. The
+  // main process's entries (electron/main-log.js): how many wait while no
+  // page can take them (the newest), and how close together a utility
+  // process's stderr lines come to be one entry (ms).
   notifications: {
     showMs: 4000,
     max: 3,
@@ -298,6 +301,8 @@ export const CONFIG = {
     saveAfterMs: 1000,
     foldedLines: 3,
     copiedMs: 2000,
+    mainWaitingMax: 100,
+    stderrGapMs: 500,
   },
 
   // Searching by words in the From YouTube dialog (features/download.js):
@@ -369,8 +374,15 @@ export const CONFIG = {
 
   // The last session (src/features/project/last-session.js): kept this
   // long after a change (ms; several in a row, once), and while playing,
-  // this often for the place (ms).
-  session: { autosaveDelay: 2000, playingInterval: 30000 },
+  // this often for the place (ms). A stems file another EarBee made, that
+  // nothing here names, is left alone this long (electron/session-store.js).
+  session: { autosaveDelay: 2000, playingInterval: 30000, othersKeptMs: 24 * 60 * 60 * 1000 },
+
+  // Downloads not saved in a project (electron/unsaved-downloads.js): how
+  // many files projects linked to are remembered (the newest), how often a
+  // running EarBee says so (ms), and how long one that hasn't is taken for
+  // gone (ms).
+  downloads: { keptMax: 500, beatMs: 5 * 60 * 1000, staleMs: 15 * 60 * 1000 },
 
   // Save projects automatically (Settings › General, features/project/):
   // how long after a change a project saves itself (ms; several in a row,

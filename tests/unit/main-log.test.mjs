@@ -88,6 +88,31 @@ test("forwardStderr: a burst of lines is one warning, the first line its text", 
   assert.deepEqual(warned[1], ["Stems: last", undefined]);
 });
 
+test("forwardStderr: a line written in two pieces, a gap apart, is one line", async () => {
+  const stderr = new EventEmitter();
+  const warned = [];
+  forwardStderr({ stderr }, "Stems", { gapMs: 10, warn: (...args) => warned.push(args) });
+  stderr.emit("data", "W onnxruntime: Some nodes were not assig");
+  await new Promise((resolve) => setTimeout(resolve, 15)); // a gap: the line's end hasn't come
+  assert.deepEqual(warned, []);
+  stderr.emit("data", "ned to the preferred provider\n");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(warned, [
+    ["Stems: W onnxruntime: Some nodes were not assigned to the preferred provider", undefined],
+  ]);
+});
+
+test("forwardStderr: a message with no newline at the end still goes, after another gap", async () => {
+  const stderr = new EventEmitter();
+  const warned = [];
+  forwardStderr({ stderr }, "Stems", { gapMs: 10, warn: (...args) => warned.push(args) });
+  stderr.emit("data", "first\nno end");
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.deepEqual(warned, [["Stems: first", undefined]], "the whole line, at once");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(warned[1], ["Stems: no end", undefined]);
+});
+
 test("forwardStderr's lines go into the log under their own name, not as the main process's", async () => {
   const printed = [];
   const target = { warn: (...args) => printed.push(args), error: () => {} };

@@ -94,6 +94,15 @@ let lastLanded = Promise.resolve(false);
 let inFlight = 0;
 let copying = false;
 let sessions = 0; // counts the sessions started: a copy for an earlier one stops
+// Don't save, as something else opens: what was thrown away (its media and
+// its dirtying state). Not kept again while it's still what is open, as
+// it is while the next file downloads or loads; kept as usual once it
+// changes (the next file never came, and it's being worked on) or another
+// session starts.
+/** @type {{ mediaUrl: string | null, state: string | null } | null} */
+let thrownAway = null;
+const isThrownAway = (/** @type {{ request: SessionRequest, state: string | null }} */ now) =>
+  thrownAway !== null && thrownAway.mediaUrl === now.request.mediaUrl && thrownAway.state === now.state;
 
 /* ---------- What is kept ---------- */
 
@@ -161,6 +170,8 @@ function snapshot() {
 async function write() {
   const now = snapshot();
   if (!now || !bridge) return;
+  if (isThrownAway(now)) return;
+  thrownAway = null; // changed since (the next file didn't come): kept again
   copyStemsSoon();
   const text = JSON.stringify(now.request);
   if (text !== lastWritten) {
@@ -200,6 +211,8 @@ export async function changesThrownAway() {
   clearTimeout(timer); // a write of what was thrown away, still to come
   timer = 0;
   lastWritten = "";
+  const { mediaUrl, state } = current();
+  thrownAway = { mediaUrl, state };
   await bridge?.dropChanges().catch((error) => console.warn("Couldn't drop the session's changes:", error));
 }
 
@@ -271,6 +284,7 @@ async function copyStems(revision, session) {
  */
 export function sessionStarted({ stems = null, stemsFrom = null } = {}) {
   sessions++;
+  thrownAway = null;
   named = stemsFrom && stems?.stems ? { revision: stemsRevision().revision, covered: null, from: stemsFrom } : null;
   keptStems = named && stems ? { ...stems, stems: { ...stems.stems, audio: stemsFrom } } : null;
   lastWritten = "";
@@ -371,7 +385,8 @@ export async function bindLastSession({ session, open }) {
   }, CONFIG.session.playingInterval);
   window.addEventListener("pagehide", () => {
     const now = snapshot();
-    if (now && (JSON.stringify(now.request) !== lastWritten || inFlight > 0)) bridge.writeFinal(now.request);
+    if (!now || isThrownAway(now)) return;
+    if (JSON.stringify(now.request) !== lastWritten || inFlight > 0) bridge.writeFinal(now.request);
   });
 
   const summary = await bridge.summary().catch(() => null);

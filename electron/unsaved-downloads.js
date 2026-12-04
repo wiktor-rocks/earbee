@@ -37,12 +37,13 @@
 // when it quits (leave).
 const fs = require("fs");
 const path = require("path");
+const { CONFIG } = require("../src/config.js");
 const { pathKey } = require("./paths");
 
 const VERSION = 1;
-const MAX_KEPT = 500; // the files projects linked to, remembered (newest first)
-const BEAT_MS = 5 * 60 * 1000; // how often a running EarBee renews its `seen`
-const STALE_MS = 3 * BEAT_MS; // not seen for this long: not running
+const MAX_KEPT = CONFIG.downloads.keptMax; // the files projects linked to, remembered (newest first)
+const BEAT_MS = CONFIG.downloads.beatMs; // how often a running EarBee renews its `seen`
+const STALE_MS = CONFIG.downloads.staleMs; // not seen for this long: not running
 
 /** @typedef {{ pid: number, seen: number }} Run */
 /** @typedef {{ files: string[], kept: string[], runs: Run[] }} List */

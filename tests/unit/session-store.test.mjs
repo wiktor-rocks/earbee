@@ -222,6 +222,18 @@ describe("the last session", () => {
     assert.deepEqual(fs.readdirSync(folder), ["session.json"], "no temporary file left");
   });
 
+  test("a final write that fails leaves no temporary file behind", async () => {
+    const { store, mediaFiles } = setup();
+    fs.mkdirSync(path.join(folder, "session.json", "in the way"), { recursive: true }); // the rename can't land
+    const write = store.write(
+      sender,
+      { mediaUrl: mediaFiles.share(songFile), sections: sections(), unsaved: true },
+      { final: true },
+    );
+    await assert.rejects(write);
+    assert.deepEqual(fs.readdirSync(folder), ["session.json"]);
+  });
+
   test("one write that fails doesn't stop the ones after it", async () => {
     const { store, mediaFiles } = setup();
     const url = mediaFiles.share(songFile);
