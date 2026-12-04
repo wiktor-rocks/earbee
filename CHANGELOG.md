@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-04: Version 0.4.0
+
+- **What:** EarBee 0.4.0: everything on `testing` since 0.3.2. Picking up where you left off (the last session, kept as you go) and saving projects automatically; notifications in one place, with a log to copy and Report a bug; From YouTube's search history, quality picker and fixed size; right-click menus for loops and regions; Tune the song to your A; Keep every download; the play head kept in the middle; and the fixes from two code reviews. The full list is in the entries below, from "Pick up where you left off: the last session, kept as you go" (2026-11-20) on.
+- **Why:** the features planned for 0.4.0 are done and on `testing`; the owner said no more features for 0.4.0 (2026-11-30), and the open ideas (an octave shift, the waveform's seams, more speed buttons, the side panel at the top or bottom, applying for Windows code signing) wait for a later release (the owner's call, 2026-12-04).
+- **How:** `npm version 0.4.0 --no-git-tag-version`; `testing` and `main` moved up; the tag `v0.4.0` builds the draft release.
+- **Where:** `package.json`, `package-lock.json`.
+- **Verified by:** the full `npm test` on these files, before the commit: 567 unit (2 skipped: the Windows and macOS letter-case tests), 891 end-to-end, 48 smoke, all pass. The draft release's files, its mac-intel-check and its AppImage are checked after the tag, before publishing.
+
+---
+
 ## 2026-12-04: A region's name isn't covered by a mark inside it; the log's times on the 24-hour clock
 
 Two small things found while using the app (the owner asked for a look for obvious bugs).
