@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-05: Version 0.4.1
+
+- **What:** EarBee 0.4.1, a fix release for Windows: Find the beats and Separate stems no longer close EarBee; the beat model and stem separation work without the Visual C++ Redistributable; a download no longer fails at the very end. The entries below, "Find the beats and Separate stems work on Windows" and "Downloads on Windows no longer fail at the very end", have the details. Mac and Linux are built again too, with nothing new for them but the download's tidier clean-up.
+- **Why:** every Windows user on 0.4.0 had the crash (a user's report); these can't wait for 0.5.0, whose scope doesn't change. All three systems are built because they share the latest release: the website's buttons and the AppImage's updater take their files from it (the owner's call, 2026-12-05).
+- **How:** `npm version 0.4.1 --no-git-tag-version`; `testing` and `main` moved up; the tag `v0.4.1` builds the draft release.
+- **Where:** `package.json`, `package-lock.json`.
+- **Verified by:** the full `npm test` on `dev`, with the sound on the computer's own output (`PULSE_SINK=alsa_output.pci-0000_05_00.6.analog-stereo`): with the owner's Bluetooth speaker as the default output, two playback-timing checks fail every run (topic 03's "…and playback wraps at the pointer before the mouse is released", topic 20's "while playing, ← ← ← go back a beat each"), and pass with the computer's own. The draft's files are checked before publishing.
+
+---
+
 ## 2026-12-05: Downloads on Windows no longer fail at the very end
 
 - **What:** on Windows, a download from YouTube that had finished could still end with "The download failed: ENOTEMPTY, Directory not empty: …\Temp\earbee-download-…". It now finishes; a temporary folder that can't be removed at once is removed a moment later, or at a later start.
