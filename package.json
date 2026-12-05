@@ -67,6 +67,7 @@
     "productName": "EarBee",
     "icon": "assets/icon-512.png",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "afterPack": "scripts/after-pack.cjs",
     "publish": {
       "provider": "github",
       "owner": "wiktor-rocks",
