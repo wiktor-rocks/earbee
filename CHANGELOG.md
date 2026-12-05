@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-05: Downloads on Windows no longer fail at the very end
+
+- **What:** on Windows, a download from YouTube that had finished could still end with "The download failed: ENOTEMPTY, Directory not empty: …\Temp\earbee-download-…". It now finishes; a temporary folder that can't be removed at once is removed a moment later, or at a later start.
+- **Why:** the owner saw it on their Windows VM, twice in a row and before (0.3.x, they believe), and took it for the VM being slow.
+- **How:** `download()` removed its work folder in its `finally` with `fs.rmSync`, so an error there replaced the download's own result. On Windows a file can't be removed while it's still open: the removal waits for it to close, and until then the folder isn't empty. Mediabunny closes the parts `join()` read without waiting for it (`FilePathSource`'s `_dispose`: `void this._fileHandle.close()`), so they were often still open. Linux removes open files, so it never showed there. Now `removeWorkFolder` removes the folder in the background with `fs.promises.rm`'s retries (`maxRetries: 5`, `retryDelay: 200`, for ENOTEMPTY, EBUSY and EPERM) and only warns if it still fails; `removeStaleWorkFolders` removes what's left after a day. A retry after YouTube's HTTP 403 now gets a fresh folder instead of emptying the old one.
+- **Where:** `electron/downloader.js` (`removeWorkFolder`, `download`).
+- **Verified by:** `npm run check`; `npm run test:unit` (567 pass); `TB_TOPICS=03,09 npm test`: 114 pass, 1 fail, topic 03's "…and playback wraps at the pointer before the mouse is released", which fails the same without this change; topic 09's "temporary download folders are removed" passes; the smoke test (48 pass). On Windows: a test build, tried by the owner on their VM.
+
+---
+
 ## 2026-12-05: Find the beats and Separate stems work on Windows
 
 - **What:** on Windows, Find the beats and Separate stems work. In 0.4.0 the window disappeared as either started, with no message and nothing in Settings › Notifications; projects whose beats were already found still opened, since they don't run the beat model. Under that was an older problem: on a Windows without the "Visual C++ Redistributable", ONNX Runtime couldn't load at all ("The specified module could not be found."), so the beats came from the simple beat finder and the stems failed, probably since Windows builds first had the beat model.

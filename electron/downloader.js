@@ -151,7 +151,8 @@ function fileNameFor(title, id, extension) {
 }
 
 // Removes work folders older than a day: left behind when the app was
-// killed mid-download (a normal exit or a cancel removes its own).
+// killed mid-download, or when one couldn't be removed after its download
+// (removeWorkFolder; a normal exit or a cancel removes its own).
 function removeStaleWorkFolders() {
   try {
     for (const name of fs.readdirSync(os.tmpdir())) {
@@ -162,6 +163,21 @@ function removeStaleWorkFolders() {
   } catch (error) {
     console.warn("Couldn't clean up old download folders:", error);
   }
+}
+
+// Removes a download's work folder, in the background, and never fails
+// the download: on Windows a file can't go while it's still open, and
+// Mediabunny closes the parts join() read without waiting for it
+// (FilePathSource's dispose), so removing the folder at once failed
+// ("ENOTEMPTY, Directory not empty") and turned a finished download into
+// "The download failed". fs.promises.rm tries again for such errors
+// (maxRetries, waiting retryDelay longer each time); a folder that still
+// won't go is left for removeStaleWorkFolders.
+/** @param {string} work */
+function removeWorkFolder(work) {
+  fs.promises
+    .rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    .catch((error) => console.warn("Couldn't remove a download's temporary folder:", error));
 }
 
 /**
@@ -523,7 +539,7 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
     const link = checkUrl(url);
     const job = { child: null, canceled: false, abort: new AbortController() };
     current = job;
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-download-"));
+    let work = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-download-"));
     try {
       await prepare(job, onProgress);
       if (job.canceled) throw new DownloadCanceled();
@@ -535,8 +551,9 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
         result = await fetchParts(link, kind, format, work, job, onProgress);
         if (job.canceled) throw new DownloadCanceled();
         if (result.ok || !result.stderr.some((line) => line.includes("HTTP Error 403"))) break;
-        fs.rmSync(work, { recursive: true, force: true });
-        fs.mkdirSync(work);
+        // A fresh folder: the old one may not be free to remove yet.
+        removeWorkFolder(work);
+        work = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-download-"));
       }
       const { ok, stderr, files, title, id, chapters, height } = result;
       if (!ok) throw new DownloadError(explainFailure(stderr));
@@ -547,7 +564,7 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
       return { file: target, replaced, chapters, height };
     } finally {
       current = null;
-      fs.rmSync(work, { recursive: true, force: true });
+      removeWorkFolder(work);
     }
   }
 
