@@ -15,7 +15,8 @@
 // it's stored. Sent to every page, it would be logged once per window.
 //
 // forwardStderr does the same for a utility process (the beat model, the
-// stems): its stderr, a burst of lines at a time, as one warning.
+// stems): its stderr, a burst of lines at a time, as one warning. Each is
+// forked with UTILITY_STDIO, which pipes its stderr, except on Windows.
 //
 // Report a bug (src/features/report-bug.js) opens its email or its GitHub
 // issue here (report:open): the page names the way, and the link comes
@@ -145,12 +146,24 @@ function report(text, detail) {
 }
 
 /**
+ * The stdio a utility process is forked with: its stderr piped, for
+ * forwardStderr. Not on Windows: there, in 0.4.0, the whole app closed
+ * without a word as the beat model or the stems started, which they
+ * didn't in 0.3.2, forked without stdio. So on Windows they're forked as
+ * then ("inherit", Electron's default), and their stderr isn't in the log
+ * (forwardStderr does nothing without a piped stderr).
+ * @type {"inherit" | ["ignore", "inherit", "pipe"]}
+ */
+const UTILITY_STDIO = process.platform === "win32" ? "inherit" : ["ignore", "inherit", "pipe"];
+
+/**
  * A utility process's stderr as warnings, "<name>: <first line>" with the
  * rest as the detail; lines that come together (within `gapMs`) are one.
  * A line whose end hasn't come yet (a long one, written in pieces) waits
  * for it, so it isn't cut in two; if nothing more comes for another gap,
  * it goes as it is (a message with no newline at the end). The process
- * must be forked with stderr piped.
+ * must be forked with stderr piped (UTILITY_STDIO); otherwise this does
+ * nothing.
  * @param {{ stderr?: NodeJS.ReadableStream | null }} child
  * @param {string} name
  * @param {{ gapMs?: number, warn?: (...args: unknown[]) => void }} [options]
@@ -221,4 +234,4 @@ function handleMainLog(ipcMain, log, { appInfo, clipboard, openExternal }) {
   });
 }
 
-module.exports = { createMainLog, captureConsole, forwardStderr, handleMainLog, entryFor };
+module.exports = { createMainLog, captureConsole, forwardStderr, UTILITY_STDIO, handleMainLog, entryFor };

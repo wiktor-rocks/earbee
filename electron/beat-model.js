@@ -13,7 +13,7 @@
 //     { ok: false, error } (e.g. no ONNX Runtime for this system: the page
 //     then falls back to its simpler beat finder)
 const path = require("path");
-const { forwardStderr } = require("./main-log");
+const { forwardStderr, UTILITY_STDIO } = require("./main-log");
 
 const FRAMES = 1500;
 const WINDOW = FRAMES * 128;
@@ -32,10 +32,11 @@ function createBeatModel(utilityProcess) {
 
   function start() {
     const started = {
-      // stderr piped: its warnings go to the page's log too (main-log.js).
+      // stderr piped (except on Windows): its warnings go to the page's
+      // log too (main-log.js).
       process: utilityProcess.fork(SCRIPT, [MODEL], {
         serviceName: "EarBee beat model",
-        stdio: ["ignore", "inherit", "pipe"],
+        stdio: UTILITY_STDIO,
       }),
       pending: new Map(),
     };

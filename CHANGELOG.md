@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-05: Find the beats and Separate stems no longer close EarBee on Windows
+
+- **What:** on Windows, Find the beats and Separate stems work again. In 0.4.0 the window disappeared as either started, with no message and nothing in Settings › Notifications. Projects whose beats were already found still opened, since they don't run the beat model.
+- **Why:** a user reported it after updating to 0.4.0 (Find the beats crashed the app); the owner found the same on Windows, for the stems too, but not on Linux.
+- **How:** 0.4.0 started forking the beat model's and the stems' utility processes with their stderr piped (`stdio: ["ignore", "inherit", "pipe"]`), so their warnings reach the log (`forwardStderr`). That's the one change both share since 0.3.2, where they were forked without `stdio`, and the window going without a dialog means the main process itself died, not the page (which shows "EarBee stopped unexpectedly"). On Windows they're now forked as in 0.3.2 (`"inherit"`, Electron's default), and their stderr isn't in the log there; Linux and Mac keep the pipe. Why the pipe kills the main process on Windows wasn't found (no Electron issue for it turned up).
+- **Where:** `electron/main-log.js` (`UTILITY_STDIO`), used by `electron/beat-model.js` (`start`) and `electron/stems/index.js` (`stems:start`).
+- **Verified by:** `npm run check`; `npm run test:unit` (567 pass); `TB_TOPICS=20 npm test`: 64 pass, 1 fail, "while playing, ← ← ← go back a beat each" ([5.76, 5.26, 4.76]), which fails the same without this change; the smoke test (48 pass). On Linux nothing changes. On Windows: a test build, tried by the owner on their VM.
+
+---
+
 ## 2026-12-04: Blog pictures recorded from the app
 
 - **What:** `scripts/record-blog-media.cjs`, a script that records a blog post's pictures and clips from the real app, in the EarBee and EarBee Light themes, into the website's `img/blog/`. Its first post is "How to loop a part of a song (to learn it by ear)": one bar looping on the beats, the loop moved on and then taking in both bars (a clip), and a section named "Riff" looping at half speed.
