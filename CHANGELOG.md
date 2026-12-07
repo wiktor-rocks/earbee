@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-07: Electron 44.12.1, and newer build tools
+
+- **What:** EarBee runs on Electron 44.12.1 (was 44.4.5), with the security fixes of the 44 line since. The tools that build the app are updated as far as they go without a major version.
+- **Why:** the same security review (2026-12-07): two of Electron's advisories apply to 44.4.5, one of them to the connections EarBee makes itself (the update check, yt-dlp's download, the stem model). `npm audit` also flagged build tools (`cross-spawn`, `undici`, `tar` and others).
+- **How:** `npm install --save-dev electron@^44.12.1`, then `npm audit fix` (without `--force`): electron-builder 26.18.1 and the packages under it, ESLint's. Still flagged, all build tools only: electron-builder's whole 25–26 range (the "fix" offered is a downgrade to 24), and `tar` 7.5.24 under it, with no newer fix yet. Nothing EarBee ships is flagged (`npm audit --omit=dev`).
+- **Where:** `package.json`, `package-lock.json`.
+- **Verified by:** `npm run check`; `npm run test:unit` (569); `TB_TOPICS=01,03 npm test` (66 e2e, 48 smoke); the full `npm test` with the next changes.
+
+---
+
 ## 2026-12-07: The release build's jobs can only read, but the one that makes the draft
 
 - **What:** in the GitHub workflows, only the job that makes a release's draft can write to the repository. The jobs that build and test can only read, and don't keep the token after checking out. The action that uploads the release's files is pinned to one commit.
