@@ -140,14 +140,20 @@ function parseChapters(text) {
   return chapters.sort((a, b) => a.start - b.start);
 }
 
-// A file name made from the video's title, safe on every system.
+// A file name made from the video's title, safe on every system. The id
+// is yt-dlp's: a YouTube id is letters, digits, - and _, but for another
+// site it can come from the link itself, so anything else becomes _ (no
+// folder, no ..).
 function fileNameFor(title, id, extension) {
   const clean = String(title)
     .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 150);
-  return `${clean || "Download"} [${id}].${extension}`;
+  const safeId = String(id)
+    .replace(/[^A-Za-z0-9_-]/g, "_")
+    .slice(0, 64);
+  return `${clean || "Download"} [${safeId}].${extension}`;
 }
 
 // Removes work folders older than a day: left behind when the app was
@@ -396,6 +402,9 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
         throw new DownloadError(`Couldn't save in ${folder}: ${error.message}. Choose another folder in Settings.`);
       }
       const target = path.join(folder, fileNameFor(title, id, extension));
+      // Never anywhere but the download folder itself (fileNameFor makes sure).
+      if (path.dirname(path.resolve(target)) !== path.resolve(folder))
+        throw new DownloadError("The download's name isn't one EarBee can save.");
       const partial = `${target}.part`;
       const output = new mb.Output({ format, target: new mb.FilePathTarget(partial) });
       const copies = [];

@@ -2,6 +2,7 @@
 // which links are accepted, how failures are explained, file names.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import path from "node:path";
 import { describe, test } from "node:test";
 
 const { checkUrl, explainFailure, fileNameFor, parseChapters, DownloadError } = createRequire(import.meta.url)(
@@ -102,5 +103,18 @@ describe("fileNameFor", () => {
     assert.equal(fileNameFor("tab\there\u0007", "x1", "mp4"), "tab here [x1].mp4");
     assert.equal(fileNameFor("   ", "x1", "m4a"), "Download [x1].m4a");
     assert.equal(fileNameFor("a".repeat(300), "x1", "m4a").length, 150 + " [x1].m4a".length);
+  });
+
+  test("the id can't name a folder", () => {
+    // A YouTube id as it is; another site's id can come from its link.
+    assert.equal(fileNameFor("Song", "dQw4w9WgXcQ", "m4a"), "Song [dQw4w9WgXcQ].m4a");
+    assert.equal(fileNameFor("Song", "-_aZ09", "m4a"), "Song [-_aZ09].m4a");
+    for (const id of ["../../../Desktop/x", "..\\..\\Desktop\\x", "/etc/x", "C:\\x", "a/b"]) {
+      const name = fileNameFor("Song", id, "m4a");
+      assert.doesNotMatch(name, /[\\/]|\.\./, id);
+      assert.equal(path.basename(name), name, id);
+      assert.equal(path.win32.basename(name), name, id);
+    }
+    assert.equal(fileNameFor("Song", "x".repeat(200), "m4a"), `Song [${"x".repeat(64)}].m4a`);
   });
 });

@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-07: A download is always saved in the download folder
+
+- **What:** a download's file name can no longer put it anywhere but the download folder. YouTube downloads are named as before.
+- **Why:** the same security review (2026-12-07): the file name ends with yt-dlp's id for the video, `Title [id].m4a`, and only the title was cleaned. For a site other than YouTube, yt-dlp can take the id from the link itself, so a link made for it could name another folder.
+- **How:** `fileNameFor` keeps only letters, digits, `-` and `_` of the id (anything else becomes `_`), at most 64 characters. A YouTube id is unchanged. Then, before writing, the target's folder must be the download folder itself, or the download fails with "The download's name isn't one EarBee can save."
+- **Where:** `electron/downloader.js` (`fileNameFor`, where `join()` makes the target); `tests/unit/downloader.test.mjs` ("the id can't name a folder").
+- **Verified by:** `npm run check`; `npm run test:unit` (569); `TB_TOPICS=03,09 npm test` (115 e2e, 48 smoke).
+
+---
+
 ## 2026-12-07: Saving a project only writes over that project
 
 - **What:** Ctrl+S, autosave and Save on closing write only over a project the window opened or saved. Any other file is refused, and left as it was. Save as (the dialog) is unchanged. Nothing changes for the user.
