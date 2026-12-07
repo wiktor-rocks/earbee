@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-07: The packaged app runs only its own app.asar, checked where the system can
+
+- **What:** the packaged EarBee loads its code only from its `app.asar`, not from an `app` folder put next to it. On Windows and macOS it also checks that `app.asar` is the one it was built with, and refuses to start if not.
+- **Why:** the same security review (2026-12-07) suggested both fuses as hardening. Kept in a commit of their own so they can be dropped alone: a Mac that won't start can't update itself back (a Mac is only told of new versions).
+- **How:** two more fuses in `build.electronFuses`: `onlyLoadAppFromAsar` and `enableEmbeddedAsarIntegrityValidation`. electron-builder writes the asar's hash into the app (Info.plist on a Mac, a resource on Windows) before signing. Linux has no integrity check in Electron; the fuse does nothing there. The unpacked files (`asarUnpack`: the models, ONNX Runtime) aren't covered by the hash.
+- **Where:** `package.json`.
+- **Verified by:** `npm run build:dir`; `npx @electron/fuses read` shows all four fuses; the packaged build still runs as Node (yt-dlp's runtime) and ignores `NODE_OPTIONS`; `--inspect` opens no inspector in the app (the unfused Electron does). The full `npm test` against the packaged build: 575 unit, 891 of 892 e2e (topic 06's "minimap wheel pauses following" failed once, then passed twice with `TB_TOPICS=03,06`, each with the smoke test of the fused binary, 48 of 48). **Not verified:** Windows and macOS, the systems where the integrity check runs (a Windows test build for the VM; the Mac at the next release's mac-intel-check).
+
+---
+
 ## 2026-12-07: The main process hears only EarBee's page, which gets no permission but the clipboard
 
 - **What:** three more walls, invisible to the user. (1) Every message to the main process is checked first: only the top frame of a window showing EarBee's `index.html` is answered. (2) The page is refused every browser permission (the camera, the microphone, notifications, …) but writing to the clipboard, which the notification log's Copy uses. (3) The packaged app ignores `NODE_OPTIONS` and Node's `--inspect` arguments.
