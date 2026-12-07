@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-07: The release build's jobs can only read, but the one that makes the draft
+
+- **What:** in the GitHub workflows, only the job that makes a release's draft can write to the repository. The jobs that build and test can only read, and don't keep the token after checking out. The action that uploads the release's files is pinned to one commit.
+- **Why:** the same security review (2026-12-07): every job of the release workflow had a token that could write, available to every package `npm ci` installs and runs while the app is built. And the upload action was named by a tag (`@v2`) that its owner can move to other code.
+- **How:** `permissions: contents: read` at the top of both workflows, `contents: write` on the release job alone (it runs nothing from npm), and `persist-credentials: false` on each `actions/checkout`. `softprops/action-gh-release` is named by the commit `3bb1273…` of its `v2.6.2`, which is what `v2` pointed at. GitHub's own `actions/*` stay on their tags. The release workflow's top comment explains it, with how to update the pin.
+- **Where:** `.github/workflows/release.yml`, `.github/workflows/ci.yml`.
+- **Verified by:** `prettier --check` and a YAML parse (the permissions as intended). The CI workflow runs on the push; the release workflow is only tried at the next release (a tag), so it isn't verified yet.
+
+---
+
 ## 2026-12-07: A download is always saved in the download folder
 
 - **What:** a download's file name can no longer put it anywhere but the download folder. YouTube downloads are named as before.
