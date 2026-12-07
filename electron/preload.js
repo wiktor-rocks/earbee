@@ -19,12 +19,18 @@
 //     or "github"), never by a link the page gives.
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+// Electron runs this preload in the video window too (src/features/video-
+// window/): an empty about:blank window that the page opens and fills. It
+// has nothing to say to the main process, which would refuse it anyway
+// (page-guard.js), so there it sends nothing at start.
+const isPage = location.protocol === "file:";
+
 // This page load, for the last session (electron/session-store.js): each
 // write says which page it's from, and a new page (a reload, after a crash
 // too) says it has started, so the store knows when the page that kept the
 // last session is gone. Not something the page itself handles.
 const pageId = crypto.randomUUID();
-ipcRenderer.send("session:page-started", pageId);
+if (isPage) ipcRenderer.send("session:page-started", pageId);
 const fromPage = (request) => ({ ...request, page: pageId });
 
 // The path of a File the user chose or dropped; "" if it has none.
@@ -40,7 +46,7 @@ const pathOf = (file) => {
 
 let initial = null; // { values, defaultPaths, theme: { scheme, variables } }
 try {
-  initial = ipcRenderer.sendSync("prefs:initial");
+  if (isPage) initial = ipcRenderer.sendSync("prefs:initial");
 } catch (error) {
   console.warn("No saved settings:", error);
 }

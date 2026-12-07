@@ -1,7 +1,7 @@
 // The end-to-end harness: an offscreen window with the app, and the helpers
 // the topic files use (see run.cjs for how the run works). createHarness()
 // returns them all in one object, `h`.
-const { app, BrowserWindow, ipcMain, nativeTheme, protocol, session, utilityProcess } = require("electron");
+const { app, BrowserWindow, ipcMain: anyonesIpc, nativeTheme, protocol, session, utilityProcess } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
@@ -16,6 +16,10 @@ const DOWNLOADS = path.join(OUTPUT, "downloads");
 // watch a run or measure what the screen shows (local/bench). The topics
 // expect the offscreen window; some checks may differ in a visible one.
 const VISIBLE = process.env.TB_VISIBLE === "1";
+// As main.js: the handlers hear only the app's page, and the page gets no
+// permission but the clipboard (electron/page-guard.js).
+const pageGuard = require(path.join(PROJECT, "electron", "page-guard.js"));
+const ipcMain = pageGuard.trustedIpc(anyonesIpc, path.join(PROJECT, "index.html"));
 
 const results = { pass: 0, fail: 0 };
 const check = (name, ok, detail = "") => {
@@ -34,6 +38,7 @@ function prepare() {
 }
 
 async function createHarness() {
+  pageGuard.limitPermissions(session.defaultSession);
   const blocked = [];
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
     const ok =

@@ -8,7 +8,8 @@
 //             list, and updated (`yt-dlp -U`) at most once a day, because
 //             YouTube changes often and old copies stop working. For YouTube
 //             it needs a JavaScript runtime: Electron's own binary, run as
-//             Node (ELECTRON_RUN_AS_NODE).
+//             Node (ELECTRON_RUN_AS_NODE). So the packaged app keeps the
+//             runAsNode fuse on (package.json, build.electronFuses).
 //   Formats   Audio: the best audio stream (AAC if there is one). Video: the
 //             best picture up to the height set in Settings (1080p unless
 //             changed; H.264 where there is one) plus the best audio, as two

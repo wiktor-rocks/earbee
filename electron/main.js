@@ -5,6 +5,9 @@
 //              Its Content-Security-Policy is in index.html.
 //              Video window (src/features/video-window/): the one window
 //              it may open, for the video's picture (windows.js).
+//              The main process hears only the page's own messages, and
+//              grants it no permission but writing to the clipboard
+//              (page-guard.js).
 //   Downloads  Through the page's bridge (preload.js): downloading a link
 //              with yt-dlp, or searching by keywords, done here in
 //              downloader.js; a result can be opened in the browser. The page reads the
@@ -49,11 +52,12 @@ const {
   BrowserWindow,
   clipboard,
   dialog,
-  ipcMain,
+  ipcMain: anyonesIpc,
   MessageChannelMain,
   nativeTheme,
   net,
   protocol,
+  session,
   shell,
   utilityProcess,
 } = require("electron");
@@ -77,8 +81,11 @@ const { handleSplash, loadWindowState, rememberWindowState, showAfterSplash } = 
 const { allowVideoWindow, handleVideoWindows } = require("./windows"); // Video window (src/features/video-window/)
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
 const { handleUpdates, updateMode } = require("./updates"); // Updates (src/features/updates.js)
+const { limitPermissions, trustedIpc } = require("./page-guard");
 
 const ROOT = path.join(__dirname, ".."); // the app's files: index.html, src/, assets/
+// Every handler below hears only the app's own page (page-guard.js).
+const ipcMain = trustedIpc(anyonesIpc, path.join(ROOT, "index.html"));
 
 const MIN_SIZE = { width: 900, height: 640 };
 const DEFAULT_BOUNDS = { width: 1200, height: 800 };
@@ -279,6 +286,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   if (anotherIsRunning) return; // quitting: the one running opens the window
+  limitPermissions(session.defaultSession);
   const userData = app.getPath("userData");
   const downloadsFolder = path.join(app.getPath("downloads"), "EarBee");
   prefsStore = createPrefsStore(path.join(userData, "prefs.json"), {

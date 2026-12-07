@@ -4,7 +4,7 @@ EarBee is an Electron app for transcribing music. You open a song or a video, sl
 
 **Files**
 
-- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `system.js` and `preload.js` (the page's bridge to them).
+- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `page-guard.js` (what the page may do), `system.js` and `preload.js` (the page's bridge to them).
 - `src/`: the page, as ES modules in layers. `core/`, `themes/`, `search/` → `prefs/`, `marks/`, `project/` → `config.js` → `audio/`, `video/`, `waveform.js`, `timeline.js` → `context.js` → `ui/` → `features/` → `app.js`.
 - `index.html` and `style.css`: the page and its look.
 - `assets/`: the logo and icons; `scripts/make-images.py` makes them from the source image.
@@ -40,6 +40,21 @@ The architecture overview, the file map and a list of where to make common chang
 | §14 Startup                              | `src/app.js` (`start`)                                                                   |
 | `main.js`, `downloader.js`, `preload.js` | `electron/`                                                                              |
 | `tests/run.cjs` (one sequence)           | `tests/run.cjs` + `tests/e2e/`                                                           |
+
+---
+
+## 2026-12-07: The main process hears only EarBee's page, which gets no permission but the clipboard
+
+- **What:** three more walls, invisible to the user. (1) Every message to the main process is checked first: only the top frame of a window showing EarBee's `index.html` is answered. (2) The page is refused every browser permission (the camera, the microphone, notifications, …) but writing to the clipboard, which the notification log's Copy uses. (3) The packaged app ignores `NODE_OPTIONS` and Node's `--inspect` arguments.
+- **Why:** the same security review (2026-12-07) suggested them as hardening. EarBee loads nothing but its own page, so none of these was open to anyone; they keep it so if that ever changes.
+- **How:**
+  - `trustedIpc(ipcMain, pageFile)` is a stand-in for ipcMain with the three methods the handlers use (`handle`, `on`, `removeListener`). Each message must come from a frame with no parent whose URL is the page's file (`fromPage`; paths compared with `pathKey`). If not: an invoke rejects ("Not EarBee's page."), a send is dropped, a sendSync gets `null`, and a warning goes to the log. main.js makes it once, as `ipcMain`, so every `handle…(ipcMain, …)` gets it unchanged.
+  - `limitPermissions(session)` sets the permission request and check handlers; a refused request is logged, so a permission the app starts needing shows up in Settings › Notifications.
+  - The e2e harness uses both, as main.js does, so every topic runs with them.
+  - The video window: Electron runs the preload in it too (an `about:blank` window the page opens and fills), where it said the page had started and asked for the settings. Both were refused now, with a warning in the user's log each time the window opened. The preload now sends nothing at start there (`isPage`). It never needed either: the page copies its theme into the window itself.
+  - Electron fuses, set by electron-builder (`build.electronFuses`): `enableNodeOptionsEnvironmentVariable` and `enableNodeCliInspectArguments` off. `runAsNode` stays on, written out: yt-dlp runs EarBee's own binary as Node for YouTube (downloader.js says so). The tests use `--remote-debugging-port`, which these fuses don't touch.
+- **Where:** `electron/page-guard.js` (new: `fromPage`, `trustedIpc`, `limitPermissions`), `electron/main.js` (the "Security" comment, `ipcMain`, `limitPermissions` at start), `electron/downloader.js` (comment), `electron/preload.js` (`isPage`), `package.json` (`build.electronFuses`), `tests/e2e/harness.cjs`; `tests/unit/page-guard.test.mjs` (new).
+- **Verified by:** `npm run check`; the full `npm test` (575 unit, 892 e2e, 48 smoke; its log showed the video window's two refused messages, hence `isPage`), then `TB_TOPICS=08,18` (89 e2e, 48 smoke) with no message refused; the unit tests of `page-guard.js` (the page's frame only, not a frame inside it, another file or `about:blank`; `removeListener`; the permissions).
 
 ---
 
