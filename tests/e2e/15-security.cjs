@@ -1,8 +1,10 @@
 // Security (last: its eval probe itself counts as a CSP violation).
 // Part of the end-to-end run (see run.cjs); `h` is the harness.
+const fs = require("fs");
+const path = require("path");
 
 module.exports = async function (h) {
-  const { securityWarnings, js, check, recentFiles } = h;
+  const { securityWarnings, js, check, recentFiles, share, FIXTURES, OUTPUT } = h;
 
   {
     const evalBlocked = await js(`(() => { try { eval("1"); return false; } catch { return true; } })()`);
@@ -42,6 +44,29 @@ module.exports = async function (h) {
       "a path doesn't go on the recent list",
       JSON.stringify(recentFiles.list()) === before,
       JSON.stringify(recentFiles.list()),
+    );
+  }
+
+  {
+    // Saving a project (electron/project-files.js): without the Save
+    // dialog, only over a project this window opened or saved. Any other
+    // path the page names is refused and left as it was, even with real
+    // media to save.
+    const mediaUrl = share(path.join(FIXTURES, "tone.wav"));
+    const results = [];
+    for (const name of ["not-a-project.txt", "not-opened.ebee"]) {
+      const file = path.join(OUTPUT, name);
+      fs.writeFileSync(file, "keep me");
+      const saved = await js(
+        `earbee.project.save({ file: ${JSON.stringify(file)}, mediaUrl: ${JSON.stringify(mediaUrl)}, embed: false, duration: 1, sections: {} })`,
+      );
+      results.push({ name, saved, kept: fs.readFileSync(file, "utf8") === "keep me" });
+      fs.rmSync(file, { force: true });
+    }
+    check(
+      "a project is saved only over one the window opened or saved",
+      results.every(({ saved, kept }) => saved.ok === false && /Save as/.test(saved.error) && kept),
+      JSON.stringify(results),
     );
   }
 };

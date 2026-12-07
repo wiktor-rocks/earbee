@@ -161,7 +161,8 @@ contextBridge.exposeInMainWorld("earbee", {
     registerMedia: (file) => ipcRenderer.invoke("project:register-media", pathOf(file)),
     // { path, name, sections, media: { name, url }, embedded, linkable, relinked }
     open: (file) => ipcRenderer.invoke("project:open", pathOf(file)),
-    // { file (null: ask), mediaUrl, embed, duration, sections } → { path, name, embedded, linkable }
+    // { file (null: ask), mediaUrl, embed, duration, sections } → { path, name, embedded, linkable }.
+    // `file` must be a path open or save gave this window (project-files.js).
     save: (request) => ipcRenderer.invoke("project:save", request),
     // "save" | "discard" | "cancel"
     confirm: (name) => ipcRenderer.invoke("project:confirm", String(name ?? "")),

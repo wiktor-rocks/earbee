@@ -117,6 +117,18 @@ describe("main process", () => {
   const mediaFiles = createMediaFiles();
   const projects = createProjectFiles({ mediaFiles, dialogs, appVersion: "9.9.9" });
   const sections = { marks: { version: 1, marks: [{ id: "m1", start: 1, end: null, label: "A", color: "amber" }] } };
+  const page = { id: 1 }; // the window asking (its webContents)
+  const otherPage = { id: 2 }; // another window
+  // A new project at `target`, made as Save as makes one: the dialog answers it.
+  async function saveAs(target, request, sender = page) {
+    const before = answers.save;
+    answers.save = target;
+    try {
+      return await projects.save(sender, { ...request, file: null });
+    } finally {
+      answers.save = before;
+    }
+  }
   const body = async (url, range) =>
     Buffer.from(
       await (await mediaFiles.respond(new Request(url, range ? { headers: { Range: range } } : {}))).arrayBuffer(),
@@ -130,7 +142,7 @@ describe("main process", () => {
     const mediaUrl = mediaFiles.share(mediaFile);
     answers.save = path.join(folder, "projects", "linked"); // the extension is added
     fs.mkdirSync(path.join(folder, "projects"));
-    const saved = await projects.save(null, { file: null, mediaUrl, embed: false, duration: 2, sections });
+    const saved = await projects.save(page, { file: null, mediaUrl, embed: false, duration: 2, sections });
     const target = path.join(folder, "projects", "linked.ebee");
     assert.deepEqual(saved, { ok: true, path: target, name: "linked.ebee", embedded: false, linkable: true });
     assert.deepEqual(answers.asked.at(-1), ["save", path.join(path.dirname(mediaFile), "Song [x].ebee")]);
@@ -146,7 +158,7 @@ describe("main process", () => {
     assert.deepEqual(back, sections);
     assert.deepEqual(fs.readdirSync(path.join(folder, "projects")), ["linked.ebee"], "no temporary file left behind");
 
-    const opened = await projects.open(null, target);
+    const opened = await projects.open(page, target);
     assert.equal(opened.ok, true);
     assert.deepEqual(opened.sections, sections);
     assert.equal(opened.relinked, false);
@@ -156,13 +168,14 @@ describe("main process", () => {
 
   test("a Save dialog left open holds up no other save", async () => {
     const mediaUrl = mediaFiles.share(mediaFile);
+    const other = path.join(folder, "while-asking.ebee");
+    await saveAs(other, { mediaUrl, embed: false, duration: 2, sections }, otherPage); // another window's project
     let answer;
     const before = dialogs.save;
     dialogs.save = () => new Promise((resolve) => (answer = resolve)); // the user hasn't chosen yet
     try {
-      const asking = projects.save(null, { file: null, mediaUrl, embed: false, duration: 2, sections });
-      const other = path.join(folder, "while-asking.ebee");
-      const saved = await projects.save(null, { file: other, mediaUrl, embed: false, duration: 2, sections });
+      const asking = projects.save(page, { file: null, mediaUrl, embed: false, duration: 2, sections });
+      const saved = await projects.save(otherPage, { file: other, mediaUrl, embed: false, duration: 2, sections });
       assert.equal(saved.ok, true);
       assert.ok(fs.existsSync(other));
       answer(null);
@@ -175,9 +188,9 @@ describe("main process", () => {
   test("saved with the media inside: served as a slice of the project, even after saving over it", async () => {
     const mediaUrl = mediaFiles.share(mediaFile);
     const target = path.join(folder, "inside.ebee");
-    const saved = await projects.save(null, { file: target, mediaUrl, embed: true, duration: 2, sections });
+    const saved = await saveAs(target, { mediaUrl, embed: true, duration: 2, sections });
     assert.equal(saved.embedded, true);
-    const inside = await projects.open(null, target);
+    const inside = await projects.open(page, target);
     assert.equal(mediaFiles.lookup(inside.media.url).project, target, "the song inside says so too");
     assert.equal(saved.linkable, false, "the page's URL now names the media inside, which can't be linked");
     const header = await readHeader(target);
@@ -185,12 +198,12 @@ describe("main process", () => {
     assert.equal(parseProject(header.text).media.path, null, "no path when it's inside");
     assert.deepEqual(await body(mediaUrl), bytes, "the page's URL now reads from the project");
     await assert.rejects(
-      projects.save(null, { file: path.join(folder, "link.ebee"), mediaUrl, embed: false, duration: 2, sections }),
+      saveAs(path.join(folder, "link.ebee"), { mediaUrl, embed: false, duration: 2, sections }),
       /inside its project/,
       "as linkable: false said",
     );
 
-    const opened = await projects.open(null, target);
+    const opened = await projects.open(page, target);
     assert.equal(opened.embedded, true);
     assert.equal(opened.linkable, false);
     assert.equal(opened.media.name, "Song [x].m4a");
@@ -199,13 +212,13 @@ describe("main process", () => {
 
     // Ctrl+S again: written over itself from its own slice, with new sections.
     const more = { marks: { version: 1, marks: [] }, extra: { version: 1, text: "x".repeat(500) } };
-    await projects.save(null, { file: target, mediaUrl: opened.media.url, embed: true, duration: 2, sections: more });
+    await projects.save(page, { file: target, mediaUrl: opened.media.url, embed: true, duration: 2, sections: more });
     assert.deepEqual(await body(opened.media.url), bytes, "still the media, at its new offset");
-    assert.deepEqual((await projects.open(null, target)).sections, more);
+    assert.deepEqual((await projects.open(page, target)).sections, more);
 
     // Only inside a project: it can't become a link.
     await assert.rejects(
-      projects.save(null, { file: target, mediaUrl: opened.media.url, embed: false, duration: 2, sections }),
+      projects.save(page, { file: target, mediaUrl: opened.media.url, embed: false, duration: 2, sections }),
       /inside its project/,
     );
   });
@@ -219,14 +232,14 @@ describe("main process", () => {
     for (const embed of [false, true]) {
       const mediaUrl = mediaFiles.share(mediaFile);
       const target = path.join(folder, `blobs-${embed}.ebee`);
-      await projects.save(null, { file: target, mediaUrl, embed, duration: 2, sections: withStems });
+      await saveAs(target, { mediaUrl, embed, duration: 2, sections: withStems });
       const header = await readHeader(target);
       const parsed = parseProject(header.text);
       assert.equal(JSON.parse(header.text).version, 2, `version 2 (${embed ? "inside" : "linked"})`);
       assert.deepEqual(parsed.sections.stems.stems.audio.guitar, { blob: "stems/stems/audio/guitar" });
       assert.equal(header.fileSize - header.mediaOffset, (embed ? 300 : 0) + 54, "the media, then the blobs");
 
-      const opened = await projects.open(null, target);
+      const opened = await projects.open(page, target);
       const back = opened.sections.stems.stems.audio;
       assert.deepEqual(await body(back.vocals.url), Buffer.from(audio.vocals));
       assert.deepEqual(await body(back.guitar.url), Buffer.from(audio.guitar));
@@ -256,15 +269,15 @@ describe("main process", () => {
     const gone = path.join(folder, "gone.m4a");
     fs.writeFileSync(gone, bytes);
     const target = path.join(folder, "gone.ebee");
-    await projects.save(null, { file: target, mediaUrl: mediaFiles.share(gone), embed: false, duration: 2, sections });
+    await saveAs(target, { mediaUrl: mediaFiles.share(gone), embed: false, duration: 2, sections });
     fs.rmSync(gone);
 
     answers.locate = null;
-    assert.deepEqual(await projects.open(null, target), { ok: false, canceled: true });
+    assert.deepEqual(await projects.open(page, target), { ok: false, canceled: true });
     assert.deepEqual(answers.asked.at(-1), ["locate", "gone.m4a"]);
 
     answers.locate = mediaFile;
-    const opened = await projects.open(null, target);
+    const opened = await projects.open(page, target);
     assert.equal(opened.relinked, true);
     assert.equal(opened.media.name, "Song [x].m4a");
   });
@@ -272,11 +285,37 @@ describe("main process", () => {
   test("not a project: refused", async () => {
     const fake = path.join(folder, "fake.ebee");
     fs.writeFileSync(fake, "hello");
-    await assert.rejects(projects.open(null, fake), ProjectFormatError);
-    await assert.rejects(projects.open(null, mediaFile), ProjectFormatError);
+    await assert.rejects(projects.open(page, fake), ProjectFormatError);
+    await assert.rejects(projects.open(page, mediaFile), ProjectFormatError);
     await assert.rejects(
-      projects.save(null, { file: null, mediaUrl: "https://example.com/x", embed: false, duration: 1, sections }),
+      projects.save(page, { file: null, mediaUrl: "https://example.com/x", embed: false, duration: 1, sections }),
       /can name/,
     );
+  });
+
+  test("saved without asking only over a project this window opened or saved", async () => {
+    const mediaUrl = mediaFiles.share(mediaFile);
+    const request = { mediaUrl, embed: false, duration: 2, sections };
+    // Any other file is left as it was, whatever its name.
+    for (const name of ["notes.txt", "elsewhere.ebee", ".bashrc"]) {
+      const other = path.join(folder, name);
+      fs.writeFileSync(other, "keep me");
+      await assert.rejects(projects.save(page, { ...request, file: other }), /Use Save as/, name);
+      assert.equal(fs.readFileSync(other, "utf8"), "keep me", `${name} untouched`);
+    }
+
+    // Saved as: then that window can save over it, and no other can.
+    const mine = path.join(folder, "mine.ebee");
+    await saveAs(mine, request);
+    assert.equal((await projects.save(page, { ...request, file: mine })).ok, true, "saved again");
+    await assert.rejects(projects.save(otherPage, { ...request, file: mine }), /Use Save as/, "not another window's");
+
+    // Opened: the same.
+    const opener = { id: 3 };
+    await projects.open(opener, mine);
+    assert.equal((await projects.save(opener, { ...request, file: mine })).ok, true, "saved after opening");
+
+    // Even one it opened, only as a project (a name that isn't .ebee can't have been opened).
+    await assert.rejects(projects.save(opener, { ...request, file: mediaFile }), /Use Save as/);
   });
 });

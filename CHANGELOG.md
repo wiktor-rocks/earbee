@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-07: Saving a project only writes over that project
+
+- **What:** Ctrl+S, autosave and Save on closing write only over a project the window opened or saved. Any other file is refused, and left as it was. Save as (the dialog) is unchanged. Nothing changes for the user.
+- **Why:** a security review sent by a user (2026-12-07) found that the main process would save a project to any path the page named. The page is meant never to name a path it wasn't given, so a page that had gone wrong could have written over any of the user's files.
+- **How:** `createProjectFiles` keeps, for each window (its webContents, in a WeakMap), the projects it opened (`open()`, which every way of opening goes through: File › Open, a drop, the recent list, the last session) or saved (`save()`, Save as included). `save()` with a path refuses it unless it's one of those and ends in `.ebee`, with "EarBee can only save over the project that's open. Use Save as." Paths are compared with `pathKey` (paths.js), as the system does.
+- **Where:** `electron/project-files.js` (`ownProjects`, `save`, `open`), `electron/preload.js` (comment); `tests/unit/project.test.mjs` (a `saveAs` helper: new projects are made through the dialog; "saved without asking only over a project this window opened or saved"), `tests/e2e/15-security.cjs`.
+- **Verified by:** `npm run check`; `npm run test:unit` (568); `TB_TOPICS=15,16,23,24 npm test` (116 e2e, 48 smoke).
+
+---
+
 ## 2026-12-05: Version 0.4.1
 
 - **What:** EarBee 0.4.1, a fix release for Windows: Find the beats and Separate stems no longer close EarBee; the beat model and stem separation work without the Visual C++ Redistributable; a download no longer fails at the very end. The entries below, "Find the beats and Separate stems work on Windows" and "Downloads on Windows no longer fail at the very end", have the details. Mac and Linux are built again too, with nothing new for them but the download's tidier clean-up.

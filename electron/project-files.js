@@ -18,17 +18,24 @@
 //                   src/project/format.js), written to a temporary file then
 //                   renamed over the target, so a crash never leaves half a
 //                   file. With no path yet, the native Save dialog asks for one.
+//                   With one, it must be a project this window opened or
+//                   saved (ownProjects, below).
 //                   Opening, each blob is served by URL, as the media is.
 //   confirm         Save / Don't save / Cancel, before unsaved changes are lost.
 //   dirty, close    whether the page has unsaved changes, for guardClose().
 //
 // The media the page plays is always named by the URL it got from here
-// or from a download, never by a path the page sends.
+// or from a download, never by a path the page sends. The page does send
+// the path of the project it saves to, but only one it was given by
+// opening or saving it: the main process remembers those, for each window,
+// and saves nowhere else. So a page that went wrong (a bug, or a page taken
+// over through a flaw in the browser) can't write over any other file.
 const fs = require("fs");
 const path = require("path");
 const { pipeline } = require("stream/promises");
 const project = require("../src/project/format.js");
 const { sliceSize } = require("./media-files");
+const { pathKey } = require("./paths");
 
 const HEADER_CHUNK = 64 * 1024;
 
@@ -121,6 +128,18 @@ async function replaceFile(from, to) {
  */
 function createProjectFiles({ mediaFiles, dialogs, appVersion }) {
   let saving = /** @type {Promise<unknown>} */ (Promise.resolve()); // the save going, if any (save())
+
+  // The projects each window (its webContents) has opened or saved, as
+  // pathKey()s: the only files save() writes to without asking. More than
+  // one, so a page that kept its project after another failed to open
+  // can still save it. Gone with the window (a WeakMap).
+  /** @type {WeakMap<object, Set<string>>} */
+  const ownProjects = new WeakMap();
+  const own = (sender, file) => {
+    if (!ownProjects.has(sender)) ownProjects.set(sender, new Set());
+    ownProjects.get(sender)?.add(pathKey(file));
+  };
+  const isOwn = (sender, file) => ownProjects.get(sender)?.has(pathKey(file)) === true;
 
   // The media `mediaUrl` names, and whether a project can link to it.
   function sourceOf(mediaUrl, embed) {
@@ -221,6 +240,7 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion }) {
         };
       });
       const opened = { ok: true, path: file, name: path.basename(file), sections, embedded: media.embedded };
+      own(sender, file);
       // The media inside is served as a slice of the project; a linked file whole.
       if (media.embedded) {
         if (payload === null)
@@ -248,12 +268,15 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion }) {
      * before may have just moved it). `mediaUrl` names the media being
      * played (from share()); `file` is where to write, or null to ask,
      * which is done first, so a Save dialog left open holds up no other
-     * window's saves.
+     * window's saves. A `file` given must be a project this window opened
+     * or saved (ownProjects).
      * @param {any} sender
      * @param {{ file: string | null, mediaUrl: string, embed: boolean, duration: number, sections: object }} request
      */
     async save(sender, request) {
       let file = request.file;
+      if (file && (!project.isProjectName(file) || !isOwn(sender, file)))
+        throw new project.ProjectFormatError("EarBee can only save over the project that's open. Use Save as.");
       if (!file) {
         const { source } = sourceOf(request.mediaUrl, request.embed);
         const chosen = await dialogs.save(sender, path.join(path.dirname(source.path), projectNameFor(source.name)));
@@ -262,7 +285,9 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion }) {
       }
       const turn = saving.then(() => saveNow({ ...request, file }));
       saving = turn.catch(() => {});
-      return turn;
+      const saved = await turn;
+      own(sender, saved.path);
+      return saved;
     },
   };
 }
