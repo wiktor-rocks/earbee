@@ -25,6 +25,7 @@
 import { CONFIG } from "../config.js";
 import { player } from "../context.js";
 import { element, guarded } from "../ui/dom.js";
+import { keyTitle } from "../ui/key-layout.js";
 
 // Every pane's controls, to show the zoom in each.
 /** @type {Set<{ bar: HTMLElement, level: HTMLButtonElement }>} */
@@ -54,8 +55,9 @@ export function videoZoomChanged(view) {
 
 // A small round button with a "−" or "+" drawn in (the sprite is the main
 // page's, which the video window doesn't have).
-function stepButton(sign, title, onPress) {
-  const button = element("button", { type: "button", className: "video-zoom-step", title, ariaLabel: title }, sign);
+function stepButton(sign, label, shortcutId, onPress) {
+  const button = element("button", { type: "button", className: "video-zoom-step", ariaLabel: label }, sign);
+  keyTitle(button, `${label} ({key:${shortcutId}})`);
   button.addEventListener("click", guarded(onPress));
   return button;
 }
@@ -115,18 +117,15 @@ export function bindVideoZoom(pane) {
 
   /* ---------- The controls ---------- */
 
-  const level = element("button", {
-    type: "button",
-    className: "video-zoom-level",
-    title: "Show all of the picture (Ctrl+0)",
-  });
+  const level = element("button", { type: "button", className: "video-zoom-level" });
+  keyTitle(level, "Show all of the picture ({key:video.zoom-all})");
   level.addEventListener("click", guarded(resetVideoZoom));
   const bar = element(
     "div",
     { className: "video-zoom-bar" },
-    stepButton("−", "Zoom out (Ctrl+−)", zoomVideoOut),
+    stepButton("−", "Zoom out", "video.zoom-out", zoomVideoOut),
     level,
-    stepButton("+", "Zoom in: or scroll over the picture (Ctrl+=)", zoomVideoIn),
+    stepButton("+", "Zoom in: or scroll over the picture", "video.zoom-in", zoomVideoIn),
   );
   (pane.querySelector(".video-controls") ?? pane).append(bar);
   const entry = { bar, level };

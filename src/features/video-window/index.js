@@ -30,6 +30,7 @@
 import { player } from "../../context.js";
 import { formatTrackTime } from "../../core/format.js";
 import { $, dom, element, onClick, showNotice } from "../../ui/dom.js";
+import { keyTitle } from "../../ui/key-layout.js";
 import { readStored, store } from "../../ui/storage.js";
 import { bindVideoZoom } from "../video-zoom.js"; // Video zoom (src/features/video-zoom.js)
 
@@ -105,12 +106,8 @@ function buildVideoWindow(win, { onBringBack }) {
   const pane = element("div", { className: "video-pane" }, canvas, element("div", { className: "video-controls" }));
 
   const time = element("span", { className: "video-window-time" });
-  const back = element(
-    "button",
-    { type: "button", className: "small", title: "Bring the video back to the main window (V)" },
-    icon(ICONS.bringBack),
-    "Bring back",
-  );
+  const back = element("button", { type: "button", className: "small" }, icon(ICONS.bringBack), "Bring back");
+  keyTitle(back, "Bring the video back to the main window ({key:video.window})");
   onClick(back, onBringBack);
   const controls = element("div", { className: "video-window-controls" }, time);
 
@@ -279,11 +276,11 @@ function buildMarkup() {
     {
       type: "button",
       className: "icon-button small video-popout-button",
-      title: "Video in its own window (V)",
       ariaLabel: "Video in its own window",
     },
     icon(ICONS.popOut),
   );
+  keyTitle(popButton, "Video in its own window ({key:video.window})");
   onClick(popButton, toggleVideoWindow);
   (docked.pane.querySelector(".video-controls") ?? docked.pane).append(popButton);
 

@@ -7,6 +7,7 @@
 // A new field type: an entry in TYPES (src/prefs/fields.js) and one here.
 import { isDefault, isVisible } from "../prefs/index.js";
 import { element, guarded } from "./dom.js";
+import { keyText } from "./key-layout.js";
 
 /**
  * @typedef {import("../prefs/fields.js").Field} Field
@@ -26,6 +27,15 @@ export const swatch = (colors) =>
     { className: "theme-swatch", ariaHidden: "true" },
     ...colors.map((color) => element("span", { style: `background: ${color}` })),
   );
+
+// A field's help; a key it names ("{key:beats.click}") as the user's
+// keyboard prints it (ui/key-layout.js).
+/** @param {string} help */
+function helpText(help) {
+  const paragraph = element("p", { className: "pref-help" });
+  keyText(paragraph, help);
+  return paragraph;
+}
 
 let fieldCount = 0;
 
@@ -176,7 +186,7 @@ export function renderField(field, actions) {
       reset,
       ...(inHead ? [control.element] : []),
     ),
-    ...(field.help ? [element("p", { className: "pref-help" }, field.help)] : []),
+    ...(field.help ? [helpText(field.help)] : []),
     ...(inHead ? [] : [control.element]),
   );
   row.dataset.key = field.key;

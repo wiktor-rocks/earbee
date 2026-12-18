@@ -1,0 +1,159 @@
+/* =====================================================================
+ * KEY LABELS
+ * Every place that names a shortcut's key (the shortcuts dialog, the
+ * tooltips, hints such as the loop's "[ and ]", messages) names it as the
+ * user's own keyboard prints it: the Finnish loop keys are Å and ¨, not
+ * the US [ and ] (GitHub #6). A Mac writes ⌘ and ⇧, as its menus do.
+ *
+ * What a key is called comes from core/key-bindings.js; what the layout
+ * prints on each key, from Chromium's navigator.keyboard.getLayoutMap().
+ * The map is read again when a window gets focus, and when a key types
+ * something the map didn't expect (the layout was switched meanwhile);
+ * every label follows.
+ *
+ *   useShortcutKeys(table)   the shortcuts whose keys are named (app.js's
+ *                            SHORTCUTS); again when their keys change
+ *   watchKeys(win)           fills the labels in a window's page and
+ *                            keeps them current (the main window, the
+ *                            video window)
+ *   keyTitle(el, template)   a title naming keys: "Stop ({key:play.stop})"
+ *   keyText(el, template)    the same for an element's text
+ *   fillKeys(template)       the text itself, for a one-off message
+ *   shortcutText(id)         a shortcut's main key: "Shift+B", "⇧B"
+ *   keysOf(shortcut)         its bindings, for the shortcuts dialog
+ *   onKeysChange(listener)   called when any label may have changed
+ *
+ * In index.html a label is written as a template in data-key-title or
+ * data-key-text, filled in by watchKeys. In a template, "({key:<id>})"
+ * becomes " (B)", or nothing when the shortcut has no key; "{key:<id>}"
+ * becomes "B", or "no key". <id> is the shortcut's `id` in SHORTCUTS.
+ * ===================================================================== */
+
+import { bindingsOf, comboText, fillKeyTemplate } from "../core/key-bindings.js";
+
+/** @typedef {import("../core/key-bindings.js").Binding} Binding */
+
+/** Whether this is a Mac: its labels use ⌘ and ⇧. */
+export const isMac = /Macintosh/.test(navigator.userAgent);
+
+/** @type {Map<string, { codes: string[], bindings?: Binding[] }>} */
+let shortcutsById = new Map();
+/** @type {import("../core/key-bindings.js").LayoutMap | undefined} */
+let layout;
+let layoutKey = ""; // the map as text, to tell whether a new read changed anything
+const listeners = new Set();
+/** @type {Set<Document>} */
+const documents = new Set();
+
+/** The shortcut's keys. @param {{ codes: string[], bindings?: Binding[] }} shortcut */
+export const keysOf = (shortcut) => shortcut.bindings ?? bindingsOf(shortcut);
+
+/** One binding as text, in the user's layout and the platform's way. @param {Binding} binding */
+export const bindingText = (binding) => comboText(binding, layout, { mac: isMac });
+
+/** The layout map, for labels drawn elsewhere (the shortcuts dialog). */
+export const currentLayout = () => layout;
+
+/**
+ * A shortcut's main key as text ("Shift+B", a Mac's "⇧B"), or "" when it
+ * has none. Tooltips name only that one; the shortcuts dialog lists them all.
+ * @param {string} id
+ */
+export function shortcutText(id) {
+  const [binding] = keysOf(shortcutsById.get(id) ?? { codes: [] });
+  return binding ? bindingText(binding) : "";
+}
+
+/** A template with its keys filled in (the header says how). @param {string} template */
+export const fillKeys = (template) => fillKeyTemplate(template, shortcutText);
+
+/** @param {HTMLElement} element */
+function fillElement(element) {
+  if (element.dataset.keyTitle !== undefined) element.title = fillKeys(element.dataset.keyTitle);
+  if (element.dataset.keyText !== undefined) element.textContent = fillKeys(element.dataset.keyText);
+}
+
+/** Gives `element` a title naming keys, kept current. @param {HTMLElement} element @param {string} template */
+export function keyTitle(element, template) {
+  element.dataset.keyTitle = template;
+  fillElement(element);
+}
+
+/** Gives `element` a text naming keys, kept current. @param {HTMLElement} element @param {string} template */
+export function keyText(element, template) {
+  element.dataset.keyText = template;
+  fillElement(element);
+}
+
+/** Calls `listener` whenever labels may have changed (layout, keys). @param {() => void} listener */
+export function onKeysChange(listener) {
+  listeners.add(listener);
+}
+
+function refresh() {
+  for (const doc of documents) {
+    if (doc.defaultView?.closed) {
+      documents.delete(doc);
+      continue;
+    }
+    for (const element of doc.querySelectorAll("[data-key-title], [data-key-text]"))
+      fillElement(/** @type {HTMLElement} */ (element));
+  }
+  for (const listener of listeners) listener();
+}
+
+/**
+ * The shortcuts whose keys are named; again whenever their keys change.
+ * @param {{ id?: string, codes: string[], bindings?: Binding[] }[]} table
+ */
+export function useShortcutKeys(table) {
+  shortcutsById = new Map(table.filter((shortcut) => shortcut.id).map((shortcut) => [shortcut.id, shortcut]));
+  refresh();
+}
+
+/* ---------- Reading the layout ---------- */
+
+let reading = null; // the read in progress
+let lastRead = 0;
+const REREAD_GAP_MS = 1000; // a mismatching key rereads at most this often
+
+/** Reads the layout map again; labels follow if it changed. */
+function readLayout() {
+  const keyboard = /** @type {any} */ (navigator).keyboard;
+  if (reading || !keyboard?.getLayoutMap) return;
+  lastRead = Date.now();
+  reading = keyboard
+    .getLayoutMap()
+    .then((map) => {
+      const text = JSON.stringify([...map.entries()].sort());
+      if (text === layoutKey) return;
+      layout = map;
+      layoutKey = text;
+      refresh();
+    })
+    .catch((error) => console.warn("Couldn't read the keyboard layout:", error))
+    .finally(() => (reading = null));
+}
+
+// A plain key that types something else than the map says: the user
+// switched layouts since it was read.
+/** @param {KeyboardEvent} event */
+function checkKey(event) {
+  const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+  if (!layout || modified || event.getModifierState("AltGraph") || event.key.length !== 1) return;
+  const expected = layout.get(event.code);
+  if (expected && expected !== event.key.toLowerCase() && Date.now() - lastRead > REREAD_GAP_MS) readLayout();
+}
+
+/**
+ * Fills the key labels in `win`'s page and keeps them current.
+ * @param {Window} [win]
+ */
+export function watchKeys(win = window) {
+  documents.add(win.document);
+  win.addEventListener("focus", readLayout);
+  win.addEventListener("keydown", checkKey, { capture: true });
+  for (const element of win.document.querySelectorAll("[data-key-title], [data-key-text]"))
+    fillElement(/** @type {HTMLElement} */ (element));
+  readLayout();
+}

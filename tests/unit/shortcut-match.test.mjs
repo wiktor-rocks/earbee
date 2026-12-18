@@ -1,6 +1,6 @@
 // Which shortcut a key press or release is (src/core/shortcut-match.js):
-// releases, Undo by its letter on any layout, and the keys a Mac's menu bar
-// takes.
+// releases, letters by the letter on any layout, other keys by their place,
+// "?" by its character, and the keys a Mac's menu bar takes.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { matchShortcut } from "../../src/core/shortcut-match.js";
@@ -9,12 +9,15 @@ const up = () => {};
 // The table's order as app.js has it: File, then Edit, then Playback.
 const OPEN = { name: "open", codes: ["KeyO"], ctrl: true, menuBar: true };
 const SAVE = { name: "save", codes: ["KeyS"], ctrl: true, menuBar: true };
-const UNDO = { name: "undo", codes: ["KeyZ"], letter: "z", ctrl: true, menuBar: true };
-const REDO = { name: "redo", codes: ["KeyZ"], letter: "z", ctrl: true, shift: true, menuBar: true };
-const REDO_Y = { name: "redo-y", codes: ["KeyY"], letter: "y", ctrl: true };
+const UNDO = { name: "undo", codes: ["KeyZ"], ctrl: true, menuBar: true };
+const REDO = { name: "redo", codes: ["KeyZ"], ctrl: true, shift: true, menuBar: true };
+const REDO_Y = { name: "redo-y", codes: ["KeyY"], ctrl: true };
 const HOLD = { name: "hold", codes: ["KeyZ", "Semicolon"], up };
 const STEP = { name: "step", codes: ["Comma"] };
-const TABLE = [OPEN, SAVE, UNDO, REDO, REDO_Y, HOLD, STEP];
+const MARK = { name: "mark", codes: ["KeyM"] };
+const LOOP_START = { name: "loop-start", codes: ["BracketLeft"] };
+const HELP = { name: "help", codes: ["Slash"], shift: true, char: "?" };
+const TABLE = [OPEN, SAVE, UNDO, REDO, REDO_Y, HOLD, STEP, MARK, LOOP_START, HELP];
 
 /** A key event: `code` is the key's place, `key` what it types. */
 function press(code, key, { ctrl = false, shift = false, alt = false, meta = false, type = "keydown" } = {}) {
@@ -29,13 +32,18 @@ describe("releases", () => {
     assert.equal(find(press("Semicolon", ";", { type: "keyup", shift: true })), "hold");
   });
 
+  test("QWERTZ: letting go of the key printed Z (in Y's place) stops it too", () => {
+    assert.equal(find(press("KeyY", "z", { type: "keyup" })), "hold");
+    assert.equal(find(press("KeyY", "Z", { type: "keyup", shift: true })), "hold");
+  });
+
   test("a key with nothing on release: nothing", () => {
     assert.equal(find(press("Comma", ",", { type: "keyup" })), undefined);
     assert.equal(find(press("KeyY", "y", { type: "keyup", ctrl: true })), undefined);
   });
 });
 
-describe("Undo and Redo by their letter", () => {
+describe("letters by the letter printed on the key", () => {
   test("QWERTY", () => {
     assert.equal(find(press("KeyZ", "z", { ctrl: true })), "undo");
     assert.equal(find(press("KeyZ", "Z", { ctrl: true, shift: true })), "redo");
@@ -58,9 +66,26 @@ describe("Undo and Redo by their letter", () => {
     assert.equal(find(press("KeyZ", "Я", { ctrl: true, shift: true })), "redo");
   });
 
-  test("Play while held is still Z's place: the key in Z's place, whatever it types", () => {
-    assert.equal(find(press("KeyZ", "y")), "hold");
-    assert.equal(find(press("KeyY", "z")), undefined);
+  test("Play while held is the key printed Z too, wherever it is", () => {
+    assert.equal(find(press("KeyY", "z")), "hold"); // QWERTZ
+    assert.equal(find(press("KeyW", "z")), "hold"); // AZERTY
+    assert.equal(find(press("KeyZ", "y")), undefined); // QWERTZ: the key printed Y
+  });
+
+  test("AZERTY: the key printed M marks; the one in M's place (printed ,) doesn't", () => {
+    assert.equal(find(press("Semicolon", "m")), "mark");
+    assert.equal(find(press("KeyM", ",")), undefined);
+  });
+
+  test("a key that types a Latin letter is only that letter, never its place", () => {
+    // AZERTY's M is in the place of US ;, which Play while held has too.
+    assert.equal(find(press("Semicolon", "m")), "mark");
+    assert.equal(find(press("Semicolon", "m", { type: "keyup" })), undefined);
+  });
+
+  test("another alphabet: plain letters by their place too", () => {
+    assert.equal(find(press("KeyM", "ь")), "mark");
+    assert.equal(find(press("KeyZ", "я")), "hold");
   });
 
   test("with Alt: nothing (it's the system's)", () => {
@@ -98,5 +123,24 @@ describe("other keys go by their place", () => {
     assert.equal(find(press("Comma", ";")), "step");
     assert.equal(find(press("Comma", ",", { ctrl: true })), undefined);
     assert.equal(find(press("KeyO", "o")), undefined);
+  });
+
+  test("whatever they type: Finnish Å, a dead key, a German Ö", () => {
+    assert.equal(find(press("BracketLeft", "å")), "loop-start");
+    assert.equal(find(press("BracketLeft", "Dead")), "loop-start");
+    assert.equal(find(press("Semicolon", "ö")), "hold"); // a Latin letter, but not A … Z
+  });
+});
+
+describe("? by its character", () => {
+  test("wherever the layout has it, with the Shift it needs", () => {
+    assert.equal(find(press("Slash", "?", { shift: true })), "help"); // US
+    assert.equal(find(press("Minus", "?", { shift: true })), "help"); // German: Shift+ß
+    assert.equal(find(press("KeyM", "?", { shift: true })), "help"); // French: Shift+,
+  });
+
+  test("not the key in its US place when that types something else", () => {
+    assert.equal(find(press("Slash", "_", { shift: true })), undefined); // German: Shift+-
+    assert.equal(find(press("Slash", "?", { shift: true, ctrl: true })), undefined);
   });
 });

@@ -41,6 +41,7 @@ import { formatSigned } from "../core/format.js";
 import { correctionCents, trackReference } from "../core/tuning.js";
 import { bindTypedReadout, setSetting } from "../ui/controls.js";
 import { $, guarded, onClick, showNotice } from "../ui/dom.js";
+import { keyTitle } from "../ui/key-layout.js";
 import { buildKnob, snapToStep } from "../ui/knob.js";
 import { readStored, store } from "../ui/storage.js";
 import { notify } from "../ui/toast.js";
@@ -93,9 +94,12 @@ function render(fraction) {
   const busy = fraction !== null;
   tuneButton.classList.toggle("loading", busy);
   tuneButton.textContent = busy ? `Tuning ${Math.floor(fraction * 100)} %` : "Tune";
-  tuneButton.title = busy
-    ? "Measuring the song's tuning: click to stop (T)"
-    : "Measure the song's tuning and set Fine so it plays at this A (T)";
+  keyTitle(
+    tuneButton,
+    busy
+      ? "Measuring the song's tuning: click to stop ({key:tune})"
+      : "Measure the song's tuning and set Fine so it plays at this A ({key:tune})",
+  );
 }
 
 function stop() {

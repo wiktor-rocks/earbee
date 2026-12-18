@@ -10,6 +10,7 @@ import { beatStep, moveLoop, resizeLoop, spanAt } from "../core/beats.js";
 import { formatTrackTime } from "../core/format.js";
 import { cycleStepSize } from "../ui/controls.js";
 import { dom, guarded, onClick, renderLoopInfo, reportError } from "../ui/dom.js";
+import { fillKeys } from "../ui/key-layout.js";
 import { notify } from "../ui/toast.js";
 import { beatGrids, snapToBeat } from "./beats.js";
 
@@ -251,7 +252,7 @@ const loopLimits = () => ({ duration: player.transport.duration, minSeconds: CON
 /** @param {KeyboardEvent} event */
 export function loopThisBar(event) {
   const grids = beatGrids();
-  if (!grids) return notify("Find the beats first (B).");
+  if (!grids) return notify(fillKeys("Find the beats first ({key:beats.find})."));
   const [times, length] = grids.bars ? [grids.bars, grids.barLength] : [grids.beats, grids.beatLength];
   const time = player.transport.positionAt(event.timeStamp);
   setLoopRegion({ ...spanAt(times, time, length, player.transport.duration), enabled: true });

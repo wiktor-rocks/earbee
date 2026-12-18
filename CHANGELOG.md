@@ -43,6 +43,31 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: Shortcuts on other keyboard layouts: letters by the letter, every key named as your keyboard prints it
+
+- **What:** the first half of GitHub #6 (custom shortcuts come next):
+  - **Letter shortcuts go by the letter printed on the key,** on any layout: M marks, L loops, B finds the beats, Z plays while held, wherever the keyboard has them. Before, they went by the key's place: on a French keyboard M was the key printed `,`, and the key printed M played while held; on a German one, Z was the key printed Y. On a layout that types no Latin letters (Russian, Greek) they stay on the US places.
+  - **Other keys keep their place,** since they were picked for it (`[` and `]` side by side, `,` and `.`, `=` and `-`). **They're now named as the keyboard prints them,** in the shortcuts list, the tooltips, and the hints (the loop's "`[` and `]`", the empty marks list's M and R, the welcome screen's Ctrl+O). On a Finnish keyboard the loop keys show as Å and ¨. The labels follow when the layout is switched while EarBee is open.
+  - **? opens the shortcuts wherever the layout has it** (Shift+ß on a German keyboard), not only on the US `/` key.
+  - **On a Mac every label uses ⌘ and ⇧,** as its menus do: ⇧⌘S, ⌘Z, ⇧L.
+  - The shortcuts list names the keypad's keys ("Keypad +", "Keypad 0"), and lists them for the picture's zoom too.
+- **Why:** a Finnish user reported that the shortcuts list shows US symbols that aren't on their keys (#6), and was told it would most likely be in the next release. The owner's calls (2026-12-18): all letters by the letter, Z included; symbols by place with the user's labels; a Mac's own symbols.
+- **How:**
+  - **A binding model** (`src/core/key-bindings.js`, new, pure): each code in a shortcut's `codes` becomes a binding `{ code, letter?, char?, ctrl, shift }`. KeyA … KeyZ get their `letter`, so the table never writes it (the `letter` field is gone). `onKey` matches a press:
+    - a key that types a Latin letter is only ever that letter, never its place: the French M can't also be the `;` of "Play while held";
+    - letters fall back to their place only when the key types a letter of another alphabet;
+    - every other key goes by `code`, and a `char` binding (?) by `event.key`, Shift as needed.
+  - `keyLabel` and `comboText` name a binding from Chromium's `navigator.keyboard.getLayoutMap()`: the letter, the character the layout prints at that code (in capitals), a name (Space, Esc, ←, Keypad Enter), or the US symbol when there's no map or the key comes back empty (a dead key). On a Mac, `⇧⌘` written together.
+  - `fillKeyTemplate` fills a text naming keys: `"Stop ({key:play.stop})"` → "Stop (.)", with no empty brackets when a shortcut has no key (for custom shortcuts).
+  - **The labels** (`src/ui/key-layout.js`, new): it holds the table by `id` and reads the layout map at start, when a window gets focus, and when a plain key types something the map didn't expect (at most once a second). When the map changes, it refills every `data-key-title` / `data-key-text` template in the main window and the video window, and tells the shortcuts list to redraw. Tooltips made in code use `keyTitle(element, template)`; messages use `fillKeys`. Tooltips name a shortcut's main key; the list names all of them.
+  - **Releases** (`src/ui/shortcuts.js`): a release goes to the shortcut its press started, remembered per window by `code`, since a letter's place isn't the table's on every layout. The old rule (the first shortcut on that key with `up`) is the fallback.
+  - Every `SHORTCUTS` entry has an `id` (`"loop.toggle"`, `"marks.point"`…). The hand-written `keys` labels are gone, and the ? shortcut has `char: "?"`. The descriptions naming keys use `{key:<id>}`.
+- **Where:** `src/core/key-bindings.js` (new), `src/ui/key-layout.js` (new), `src/core/shortcut-match.js` (matching through bindings), `src/ui/shortcuts.js` (the header, releases, `keycaps` and `renderShortcutLegend`, `isMac` from key-layout), `src/app.js` (`SHORTCUTS`: `id`, `char`, no `keys`/`letter`; `start`: `useShortcutKeys`, `watchKeys`; the header and COMMON CHANGES), `index.html` (`data-key-title` / `data-key-text` on the transport buttons, the start and stop points, the help button, the marks buttons, the loop hint, the welcome screen), `src/ui/dom.js` (the beats chip), `src/ui/pref-fields.js` (help with keys), `src/prefs/index.js` (the beat click's help), `src/features/beats.js`, `playback.js`, `tuning.js`, `big-video.js`, `video-zoom.js` (`stepButton`), `video-window/index.js`; `README.md` (file map).
+- **Verified by:**
+  - `npm run check`; `npm run test:unit` (649, 2 skipped), with `tests/unit/key-bindings.test.mjs` (new: bindings, labels with and without a layout map, a Mac's symbols, templates) and `tests/unit/shortcut-match.test.mjs` (QWERTZ, AZERTY, Finnish, Cyrillic presses and releases, ? on German and French keyboards);
+  - e2e `TB_TOPICS=01,03,04,05,14` and `01,08,13,16,18,20`, all passing, with the smoke test. Topic 01 has two new checks: the tooltips and hints name their keys, and with a Finnish layout map the loop hint and the shortcuts list show Å and ¨, then go back. It also now expects the Edit group, added with Undo (`9c2b5ad`); that check had failed since then.
+  - **Not checked:** a real Finnish, German or French keyboard (the layout map was given to the page in topic 01; switching the system's layout here would have changed the owner's own keyboard); Windows, a Mac, Wayland; by hand in `npm start`.
+
 ## 2026-12-18: Fixes from a code review: Z held, Open's order, Undo by its letter, a Mac's ⌘ keys once
 
 - **What:** four fixes to today's undo and redo and the Mac's menu bar (neither released yet):

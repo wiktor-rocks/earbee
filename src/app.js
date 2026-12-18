@@ -107,7 +107,9 @@
  *                  YouTube dialog's past searches), undo (the history
  *                  of undoable changes, for features/undo.js),
  *                  shortcut-match (which shortcut a key press is, for
- *                  ui/shortcuts.js)
+ *                  ui/shortcuts.js), key-bindings (what a shortcut's
+ *                  key is on any layout: matching by letter or place,
+ *                  and its label)
  *   themes/        Colour themes: palettes.js (every theme) and index.js
  *                  (the pure logic, the marks' colours); independent of
  *                  everything else (the main process uses it too)
@@ -142,7 +144,9 @@
  *   ui/            dom.js (elements, messages, rendering, loading screens),
  *                  controls.js (settings' knobs, chips, EQ), knob.js (a
  *                  knob over a slider: drag, wheel), shortcuts.js (key
- *                  handling, giving focus back), theme.js (applying a
+ *                  handling, giving focus back), key-layout.js (keys
+ *                  named as the user's keyboard prints them, in every
+ *                  label), theme.js (applying a
  *                  theme), prefs.js (the settings: values, changes,
  *                  listeners), pref-fields.js (one Settings control per
  *                  field type), menu.js (popover menus),
@@ -224,7 +228,10 @@
  *                             SOUND_SLIDERS (features/project/sections.js)
  *                             so project files save it.
  *   New keyboard shortcut     Add an entry to SHORTCUTS (below), with its
- *                             group; the shortcuts dialog (?) lists it.
+ *                             id and group; the shortcuts dialog (?) lists
+ *                             it. A tooltip or text naming its key writes
+ *                             "{key:<id>}" (ui/key-layout.js), never the
+ *                             key itself.
  *   New right-click item      addContextMenu(provider) in the feature it
  *                             belongs to (ui/context-menu.js says how);
  *                             e.g. bindContextItems in features/marks.js.
@@ -415,6 +422,7 @@ import {
 import { bindContextMenu, isContextMenuOpen } from "./ui/context-menu.js";
 import { $, dom, renderStepSize, renderTrackTime, renderTransportState, reportError, showNotice } from "./ui/dom.js";
 import { captureProblems } from "./ui/problems.js";
+import { useShortcutKeys, watchKeys } from "./ui/key-layout.js";
 import { bindFocus, bindShortcuts, renderShortcutLegend } from "./ui/shortcuts.js";
 import { getPrefs, onPrefsChange } from "./ui/prefs.js";
 import { followThemePrefs, onThemeChange } from "./ui/theme.js";
@@ -516,7 +524,9 @@ transport.on("jump", (time) => {
  * KEYBOARD SHORTCUTS
  * Modelled on the defaults of Seventh String's Transcribe!. The shortcuts
  * dialog (the ? button or key) is rendered from this table; how keys reach
- * it is in ui/shortcuts.js.
+ * it is in ui/shortcuts.js. Letters go by the letter printed on the key,
+ * other keys by their place (core/key-bindings.js); every label names them
+ * as the user's keyboard prints them (ui/key-layout.js), found by `id`.
  * ===================================================================== */
 
 // Esc undoes one thing at a time: a region being marked, then big video,
@@ -531,111 +541,114 @@ function escape() {
 /** @type {Shortcut[]} */
 const SHORTCUTS = [
   {
+    id: "file.open",
     group: "File",
     codes: ["KeyO"],
     ctrl: true,
     anytime: true,
     menuBar: true,
-    keys: ["O"],
     description: "Open a song, video or project",
     down: () => dom.fileInput.click(),
   },
   {
+    id: "file.save",
     group: "File",
     codes: ["KeyS"],
     ctrl: true,
     menuBar: true,
-    keys: ["S"],
     description: "Save the project",
     down: saveProject,
   },
   {
+    id: "file.save-as",
     group: "File",
     codes: ["KeyS"],
     ctrl: true,
     shift: true,
     menuBar: true,
-    keys: ["S"],
     description: "Save the project as…",
     down: saveProjectAs,
   },
   // Undo and redo (features/undo.js). In a text field (a mark's name), the
-  // field's own undo. They go by the letter, not the key's place, as a text
-  // field's undo and the Mac's menu do: Ctrl+Z is the key printed Z on a
-  // German or French keyboard too (core/shortcut-match.js).
+  // field's own undo. Like every letter, they go by the letter printed on
+  // the key: Ctrl+Z is the key printed Z on a German or French keyboard too
+  // (core/key-bindings.js).
   {
+    id: "edit.undo",
     group: "Edit",
     codes: ["KeyZ"],
-    letter: "z",
     ctrl: true,
     inTextFields: false,
     menuBar: true,
-    keys: ["Z"],
     description: "Undo (marks and regions)",
     down: undo,
   },
   {
+    id: "edit.redo",
     group: "Edit",
     codes: ["KeyZ"],
-    letter: "z",
     ctrl: true,
     shift: true,
     inTextFields: false,
     menuBar: true,
-    keys: ["Z"],
     description: "Redo",
     down: redo,
   },
   // Ctrl+Y isn't in the Mac's menu, so it's always the page's.
   {
+    id: "edit.redo-y",
     group: "Edit",
     codes: ["KeyY"],
-    letter: "y",
     ctrl: true,
     inTextFields: false,
-    keys: ["Y"],
     description: "Redo",
     down: redo,
   },
   {
+    id: "play.replay",
     group: "Playback",
     codes: ["Space"],
-    keys: ["Space"],
     description: "Play / pause (replays from where you started)",
     down: replayOrPause,
   },
   {
+    id: "play.replay-stopped",
     group: "Playback",
     codes: ["Enter", "NumpadEnter"],
-    keys: ["Enter", "Keypad Enter"],
     description: "Play / pause (replays from where it last stopped)",
     down: replayFromStopOrPause,
   },
-  { group: "Playback", codes: ["Comma"], keys: [","], description: "Pause / resume here", down: togglePlay },
-  { group: "Playback", codes: ["KeyS"], keys: ["S"], description: "Space plays from here next time", down: startHere },
-  { group: "Playback", codes: ["Period"], keys: ["."], description: "Stop", down: stop },
+  { id: "play.toggle", group: "Playback", codes: ["Comma"], description: "Pause / resume here", down: togglePlay },
   {
+    id: "play.start-here",
+    group: "Playback",
+    codes: ["KeyS"],
+    description: "Space plays from here next time",
+    down: startHere,
+  },
+  { id: "play.stop", group: "Playback", codes: ["Period"], description: "Stop", down: stop },
+  {
+    id: "play.hold",
     group: "Playback",
     codes: ["KeyZ", "Semicolon"],
-    keys: ["Z", ";"],
     description: "Play while held",
     down: holdToPlay,
     up: releaseHold,
   },
   {
+    id: "speed.slower",
     group: "Playback",
     codes: ["Comma"],
     shift: true,
-    keys: [","],
     description: "Slower (1 %)",
     repeat: true,
     down: () => nudgeSpeed(-1),
   },
   {
+    id: "speed.faster",
     group: "Playback",
     codes: ["Period"],
     shift: true,
-    keys: ["."],
     description: "Faster (1 %)",
     repeat: true,
     down: () => nudgeSpeed(1),
@@ -644,188 +657,189 @@ const SHORTCUTS = [
   ...(CONFIG.tuning.enabled
     ? [
         {
+          id: "tune",
           group: "Playback",
           codes: ["KeyT"],
-          keys: ["T"],
           description: "Tune to the A beside Tune (sets Fine); while measuring: stop",
           down: tune,
         },
       ]
     : []),
   {
+    id: "step.back",
     group: "Moving around",
     codes: ["ArrowLeft"],
-    keys: ["←"],
     description: "Step back (hold to rewind)",
     repeat: true,
     down: stepBack,
   },
   {
+    id: "step.forward",
     group: "Moving around",
     codes: ["ArrowRight"],
-    keys: ["→"],
     description: "Step forward (hold to fast-forward)",
     repeat: true,
     down: stepForward,
   },
   {
+    id: "step.larger",
     group: "Moving around",
     codes: ["ArrowUp"],
-    keys: ["↑"],
     description: "Larger step",
     down: () => changeStepSize(1),
   },
   {
+    id: "step.smaller",
     group: "Moving around",
     codes: ["ArrowDown"],
-    keys: ["↓"],
     description: "Smaller step",
     down: () => changeStepSize(-1),
   },
   {
+    id: "beats.find",
     group: "Moving around",
     codes: ["KeyB"],
-    keys: ["B"],
-    description: "Find the beats (← / → then step by beats); again: show / hide them",
+    description: "Find the beats ({key:step.back} / {key:step.forward} then step by beats); again: show / hide them",
     down: beatsAction,
   },
   {
+    id: "beats.click",
     group: "Moving around",
     codes: ["KeyB"],
     shift: true,
-    keys: ["B"],
     description: "A click on each beat, on / off",
     down: toggleBeatClick,
   },
   {
+    id: "loop.start",
     group: "A–B loop",
     codes: ["BracketLeft"],
-    keys: ["["],
     description: "Loop start, at the start point",
     down: setLoopStart,
   },
-  { group: "A–B loop", codes: ["BracketRight"], keys: ["]"], description: "Loop end", down: setLoopEnd },
+  { id: "loop.end", group: "A–B loop", codes: ["BracketRight"], description: "Loop end", down: setLoopEnd },
   {
+    id: "loop.bar",
     group: "A–B loop",
     codes: ["Backslash", "IntlBackslash"],
-    keys: ["\\", "\\"],
-    description: "Loop the bar you're in (with the beats found: B)",
+    description: "Loop the bar you're in (with the beats found: {key:beats.find})",
     down: loopThisBar,
   },
   {
+    id: "loop.next",
     group: "A–B loop",
     codes: ["BracketRight"],
     shift: true,
-    keys: ["]"],
     description: "Next phrase: the loop moved on by its length",
     down: () => moveLoopBy(1),
   },
   {
+    id: "loop.previous",
     group: "A–B loop",
     codes: ["BracketLeft"],
     shift: true,
-    keys: ["["],
     description: "Previous phrase",
     down: () => moveLoopBy(-1),
   },
   {
+    id: "loop.double",
     group: "A–B loop",
     codes: ["Equal", "NumpadAdd"],
-    keys: ["=", "+"],
     description: "Double the loop",
     down: () => resizeLoopBy(2),
   },
   {
+    id: "loop.halve",
     group: "A–B loop",
     codes: ["Minus", "NumpadSubtract"],
-    keys: ["-", "−"],
     description: "Halve the loop",
     down: () => resizeLoopBy(0.5),
   },
-  { group: "A–B loop", codes: ["KeyL"], keys: ["L"], description: "Loop on / off", down: toggleLoop },
-  { group: "A–B loop", codes: ["KeyL"], shift: true, keys: ["L"], description: "Clear loop", down: clearLoop },
-  { group: "Marks", codes: ["KeyM"], keys: ["M"], description: "Mark a point", down: markPoint },
+  { id: "loop.toggle", group: "A–B loop", codes: ["KeyL"], description: "Loop on / off", down: toggleLoop },
+  { id: "loop.clear", group: "A–B loop", codes: ["KeyL"], shift: true, description: "Clear loop", down: clearLoop },
+  { id: "marks.point", group: "Marks", codes: ["KeyM"], description: "Mark a point", down: markPoint },
   {
+    id: "marks.region",
     group: "Marks",
     codes: ["KeyR"],
-    keys: ["R"],
     description: "Mark a region (press at its start, then its end)",
     down: markRegion,
   },
   {
+    id: "marks.previous",
     group: "Marks",
     codes: ["ArrowLeft"],
     shift: true,
-    keys: ["←"],
     description: "Previous mark",
     repeat: true,
     down: previousMark,
   },
   {
+    id: "marks.next",
     group: "Marks",
     codes: ["ArrowRight"],
     shift: true,
-    keys: ["→"],
     description: "Next mark",
     repeat: true,
     down: nextMark,
   },
   {
+    id: "marks.delete",
     group: "Marks",
     codes: ["Delete", "Backspace"],
-    keys: ["Delete", "Backspace"],
     description: "Delete the selected mark",
     down: deleteSelectedMark,
   },
   {
+    id: "escape",
     group: "Marks",
     codes: ["Escape"],
-    keys: ["Esc"],
     description: "Stop marking a region / leave big video / deselect the mark",
     down: escape,
   },
   // Video window (src/features/video-window/)
   {
+    id: "video.window",
     group: "Video",
     codes: ["KeyV"],
-    keys: ["V"],
     description: "Video in its own window / back",
     down: toggleVideoWindow,
   },
   // Big video (src/features/big-video.js)
-  { group: "Video", codes: ["KeyF"], keys: ["F"], description: "Big video on / off", down: toggleBigVideo },
+  { id: "video.big", group: "Video", codes: ["KeyF"], description: "Big video on / off", down: toggleBigVideo },
   // Video zoom (src/features/video-zoom.js); also the wheel over the picture
   {
+    id: "video.zoom-in",
     group: "Video",
     codes: ["Equal", "NumpadAdd"],
     ctrl: true,
-    keys: ["="],
     description: "Zoom into the picture (or scroll over it; drag to move)",
     repeat: true,
     down: zoomVideoIn,
   },
   {
+    id: "video.zoom-out",
     group: "Video",
     codes: ["Minus", "NumpadSubtract"],
     ctrl: true,
-    keys: ["−"],
     description: "Zoom out of the picture",
     repeat: true,
     down: zoomVideoOut,
   },
   {
+    id: "video.zoom-all",
     group: "Video",
     codes: ["Digit0", "Numpad0"],
     ctrl: true,
-    keys: ["0"],
     description: "All of the picture",
     down: resetVideoZoom,
   },
   {
+    id: "help",
     group: "Help",
     codes: ["Slash"],
+    char: "?",
     shift: true,
-    keys: ["?"],
     description: "Show these shortcuts",
     down: openShortcuts,
   },
@@ -848,6 +862,10 @@ function start() {
 
   buildSpeedChips();
   buildEqKnobs();
+  // The keys' labels, in the user's keyboard layout (ui/key-layout.js):
+  // before anything names a key.
+  useShortcutKeys(SHORTCUTS);
+  watchKeys();
   renderShortcutLegend(SHORTCUTS);
 
   initSliders();
@@ -896,7 +914,9 @@ function start() {
     dom.shortcutsDialog.open;
   bindShortcuts(SHORTCUTS, keysBlocked);
   // Video window (src/features/video-window/): the same keys there.
-  bindVideoWindow({ bindKeys: (win) => (bindShortcuts(SHORTCUTS, keysBlocked, win), bindFocus(win)) });
+  bindVideoWindow({
+    bindKeys: (win) => (bindShortcuts(SHORTCUTS, keysBlocked, win), bindFocus(win), watchKeys(win)),
+  });
   dom.welcomeOpen.focus();
   // The welcome screen's entrance plays once (style.css), not again when a
   // failed first file brings the screen back.

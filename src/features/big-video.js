@@ -24,6 +24,7 @@
 
 import { player } from "../context.js";
 import { $, dom, element, onClick } from "../ui/dom.js";
+import { keyTitle } from "../ui/key-layout.js";
 
 const stage = $("stage");
 const pane = $("videoPane");
@@ -41,7 +42,7 @@ function render() {
   dom.app.classList.toggle("big-video", shown);
   if (!shown) player.waveform.lockFit(false);
   button.setAttribute("aria-pressed", String(on));
-  button.title = on ? "Back to normal (F or Esc)" : "Big video (F)";
+  keyTitle(button, on ? "Back to normal ({key:video.big} or {key:escape})" : "Big video ({key:video.big})");
   button.ariaLabel = on ? "Back to normal" : "Big video";
   button.querySelector("use")?.setAttribute("href", on ? "#i-shrink" : "#i-enlarge");
 }

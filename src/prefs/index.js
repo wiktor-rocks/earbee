@@ -10,6 +10,8 @@ import { defineSection, normalizeAll } from "./fields.js";
 // all of them are kept in Settings › Notifications. `beatClick` plays a click on each found beat
 // (features/beats.js), to hear whether the beat lines sit on the beat;
 // it's set in the beats menu (the ♩ chip) or with Shift+B, not here.
+// A help that names a key writes "{key:<id>}" (ui/key-layout.js): the
+// Settings dialog shows it as the user's keyboard prints it.
 // `knobSensitivity` is how far a drag turns the dock's knobs
 // (ui/knob.js): 100 % is CONFIG.knob.travel, 200 % twice as far.
 // `checkUpdates`: a packaged EarBee asks GitHub for a newer version now
@@ -37,7 +39,7 @@ const generalSection = defineSection({
       key: "beatClick",
       type: "boolean",
       label: "Click on each beat",
-      help: "Once the beats are found (B), a click plays on each one, to hear whether they're right. Shift+B turns it on and off.",
+      help: "Once the beats are found ({key:beats.find}), a click plays on each one, to hear whether they're right. {key:beats.click} turns it on and off.",
       default: false,
       inDialog: false,
     },

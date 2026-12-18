@@ -54,6 +54,7 @@ import { beatClockTimes, medianGap, snapTo } from "../core/beats.js";
 import { createEmitter } from "../core/emitter.js";
 import { setStepSize } from "../ui/controls.js";
 import { dom, onClick, renderBeatInfo, showNotice } from "../ui/dom.js";
+import { fillKeys } from "../ui/key-layout.js";
 import { bindMenu } from "../ui/menu.js";
 import { getPrefs, onPrefsChange, setPref } from "../ui/prefs.js";
 import { notify } from "../ui/toast.js";
@@ -425,13 +426,13 @@ function rescheduleClicks() {
   scheduleClicks();
 }
 
-// Shift+B: the beat click on or off.
+// Shift+B (by default): the beat click on or off.
 export function toggleBeatClick() {
   const on = !getPrefs("general")?.beatClick;
   setPref("general", "beatClick", on).catch(() => {});
   notify(
     on ? "Beat click on" : "Beat click off",
-    on && beats.status !== "found" ? "Find the beats first (B)." : undefined,
+    on && beats.status !== "found" ? fillKeys("Find the beats first ({key:beats.find}).") : undefined,
   );
 }
 

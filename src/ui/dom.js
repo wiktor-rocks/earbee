@@ -10,6 +10,7 @@ import { AppError } from "../core/errors.js";
 import { focusPresetFor } from "../core/focus.js";
 import { formatPitchTotal, formatSpeed, formatStepSize, formatTrackTime, noteName } from "../core/format.js";
 import { describe } from "../core/notification-log.js";
+import { keyTitle } from "./key-layout.js";
 import { quietly } from "./problems.js";
 import { showMessage } from "./toast.js";
 
@@ -187,7 +188,7 @@ export function renderBeatInfo() {
   chip.classList.toggle("disabled", beats.status === "found" && !beats.shown);
   if (beats.status === "finding") {
     chip.textContent = `♩ Finding the beats ${Math.floor(beats.progress * 100)} %`;
-    chip.title = "Finding the beats (B to stop)";
+    keyTitle(chip, "Finding the beats ({key:beats.find} to stop)");
   } else if (beats.status === "found") {
     const bpm = Math.round(beats.bpm);
     const heard =
@@ -200,13 +201,19 @@ export function renderBeatInfo() {
           ? "Found by the beat model"
           : "Found so far by the beat model, which is still going through the rest of the track"
         : "Found by the simple beat finder (no bars)";
-    chip.title = `About ${bpm} beats per minute${heard && ` (${heard})`}. ${by}. Click for the beats menu; B ${beats.shown ? "hides" : "shows"} the beat lines.`;
+    keyTitle(
+      chip,
+      `About ${bpm} beats per minute${heard && ` (${heard})`}. ${by}. Click for the beats menu; {key:beats.find} ${beats.shown ? "hides" : "shows"} the beat lines.`,
+    );
   } else if (beats.status === "none") {
     chip.textContent = "♩ No steady beat";
-    chip.title = "No steady beat was found in this track";
+    keyTitle(chip, "No steady beat was found in this track");
   } else {
     chip.textContent = "♩ Find the beats";
-    chip.title = "Find the beats: lines on the waveform, the tempo, and ← / → stepping by beats (B)";
+    keyTitle(
+      chip,
+      "Find the beats: lines on the waveform, the tempo, and {key:step.back} / {key:step.forward} stepping by beats ({key:beats.find})",
+    );
   }
 }
 

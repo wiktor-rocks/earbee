@@ -64,7 +64,7 @@
           <div class="welcome-actions">
             <button id="welcomeOpen" class="primary welcome-open" type="button">
               Open a song, video or project…
-              <kbd>Ctrl+O</kbd>
+              <kbd data-key-text="{key:file.open}">Ctrl+O</kbd>
             </button>
             <button id="welcomeDownload" class="welcome-open" type="button" hidden>From YouTube…</button>
           </div>
@@ -422,7 +422,7 @@
             id="helpButton"
             class="icon-button"
             type="button"
-            title="Keyboard shortcuts (?)"
+            data-key-title="Keyboard shortcuts ({key:help})"
             aria-label="Keyboard shortcuts"
             aria-haspopup="dialog"
           >
@@ -478,7 +478,7 @@
               id="stepBack"
               class="icon-button ring-button"
               type="button"
-              title="Step back (←)"
+              data-key-title="Step back ({key:step.back})"
               aria-label="Step back"
             >
               <svg class="icon" aria-hidden="true"><use href="#i-step-back" /></svg>
@@ -487,20 +487,26 @@
               id="play"
               class="primary play-button"
               type="button"
-              title="Play / pause; plays again from where you started (Space)"
+              data-key-title="Play / pause; plays again from where you started ({key:play.replay})"
             >
               <svg class="icon icon-play" aria-hidden="true"><use href="#i-play" /></svg>
               <svg class="icon icon-pause" aria-hidden="true"><use href="#i-pause" /></svg>
               <span id="playLabel" class="visually-hidden">Play</span>
             </button>
-            <button id="stop" class="icon-button ring-button" type="button" title="Stop (.)" aria-label="Stop">
+            <button
+              id="stop"
+              class="icon-button ring-button"
+              type="button"
+              data-key-title="Stop ({key:play.stop})"
+              aria-label="Stop"
+            >
               <svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg>
             </button>
             <button
               id="stepForward"
               class="icon-button ring-button"
               type="button"
-              title="Step forward (→)"
+              data-key-title="Step forward ({key:step.forward})"
               aria-label="Step forward"
             >
               <svg class="icon" aria-hidden="true"><use href="#i-step-forward" /></svg>
@@ -512,7 +518,7 @@
               id="stepSize"
               class="step-size"
               type="button"
-              title="Step size: click for the next one (Shift+click: the one before), or ↑ / ↓"
+              data-key-title="Step size: click for the next one (Shift+click: the one before), or {key:step.larger} / {key:step.smaller}"
             >
               Step 1 s
             </button>
@@ -680,7 +686,7 @@
                   id="startPoint"
                   type="button"
                   class="chip-button start-point"
-                  title="Space plays from here (S sets it; click to go there)"
+                  data-key-title="{key:play.replay} plays from here ({key:play.start-here} sets it; click to go there)"
                   hidden
                 >
                   ▶ 0:00.000
@@ -689,7 +695,7 @@
                   id="stopPoint"
                   type="button"
                   class="chip-button stop-point"
-                  title="Playback last stopped here (Enter plays from here; click to go there)"
+                  data-key-title="Playback last stopped here ({key:play.replay-stopped} plays from here; click to go there)"
                   hidden
                 >
                   ■ 0:00.000
@@ -704,7 +710,10 @@
                 <h2>Loop</h2>
               </div>
               <output id="loopInfo" class="chip-button loop-info" aria-label="Loop" hidden></output>
-              <p class="loop-hint">Shift+drag on the waveform, or <kbd>[</kbd> and <kbd>]</kbd></p>
+              <p class="loop-hint">
+                Shift+drag on the waveform, or <kbd data-key-text="{key:loop.start}">[</kbd> and
+                <kbd data-key-text="{key:loop.end}">]</kbd>
+              </p>
             </div>
           </section>
 
@@ -717,7 +726,7 @@
                   id="addPoint"
                   class="small"
                   type="button"
-                  title="Mark a point where you are (M)"
+                  data-key-title="Mark a point where you are ({key:marks.point})"
                   aria-label="Mark a point"
                 >
                   <svg class="icon" aria-hidden="true"><use href="#i-point" /></svg>
@@ -727,7 +736,7 @@
                   id="addRegion"
                   class="small"
                   type="button"
-                  title="Start, then end, a region where you are (R)"
+                  data-key-title="Start, then end, a region where you are ({key:marks.region})"
                   aria-label="Mark a region"
                 >
                   <svg class="icon" aria-hidden="true"><use href="#i-region" /></svg>
@@ -739,7 +748,10 @@
             <div id="marksEmpty" class="marks-empty">
               <svg class="icon marks-empty-icon" aria-hidden="true"><use href="#i-point" /></svg>
               <p>No marks yet.</p>
-              <p>Press <kbd>M</kbd> to mark a point, <kbd>R</kbd> to start and end a region.</p>
+              <p>
+                Press <kbd data-key-text="{key:marks.point}">M</kbd> to mark a point,
+                <kbd data-key-text="{key:marks.region}">R</kbd> to start and end a region.
+              </p>
             </div>
             <ol id="marksList" class="marks-list" aria-labelledby="marksTitle"></ol>
           </aside>

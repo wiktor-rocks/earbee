@@ -64,13 +64,56 @@ module.exports = async function (h) {
     "legend has Shift+L",
     (await js(`document.getElementById("shortcutList").textContent`)).includes("Shift+LClear loop"),
   );
+  // Tooltips and hints name the keys from the table (ui/key-layout.js),
+  // as the keyboard prints them: this one's is a Polish or US layout.
+  const labels = await js(`({
+    stop: document.getElementById("stop").title,
+    help: document.getElementById("helpButton").title,
+    point: document.getElementById("addPoint").title,
+    loopHint: [...document.querySelectorAll(".loop-hint kbd")].map((k) => k.textContent).join(" "),
+    open: document.querySelector("#welcomeOpen kbd").textContent,
+  })`);
+  check(
+    "tooltips and hints name their keys",
+    labels.stop === "Stop (.)" &&
+      labels.help === "Keyboard shortcuts (?)" &&
+      labels.point === "Mark a point where you are (M)" &&
+      labels.loopHint === "[ ]" &&
+      labels.open === "Ctrl+O",
+    JSON.stringify(labels),
+  );
+
+  // Another layout: the labels follow when the window gets focus. A
+  // Finnish keyboard has Å and ¨ where a US one has [ and ].
+  const finnish = await js(`(async () => {
+    Object.defineProperty(navigator, "keyboard", {
+      configurable: true,
+      value: { getLayoutMap: async () => new Map([["BracketLeft", "å"], ["BracketRight", "¨"], ["Period", "."]]) },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const hint = [...document.querySelectorAll(".loop-hint kbd")].map((k) => k.textContent).join(" ");
+    const legend = document.getElementById("shortcutList").textContent;
+    delete navigator.keyboard; // back to the real one
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return { hint, legend, back: [...document.querySelectorAll(".loop-hint kbd")].map((k) => k.textContent).join(" ") };
+  })()`);
+  check(
+    "another layout: hints and the shortcuts list follow it, and come back",
+    finnish.hint === "Å ¨" &&
+      finnish.legend.includes("ÅLoop start") &&
+      finnish.legend.includes("Shift+¨Next phrase") &&
+      finnish.back === "[ ]",
+    JSON.stringify({ hint: finnish.hint, back: finnish.back }),
+  );
 
   // The shortcuts are listed by group, in a dialog that starts closed
   // (opening it is checked in 14-marks, once the player is on screen).
   check(
     "the shortcuts are grouped",
     (await js(`[...document.querySelectorAll("#shortcutList h3")].map((h) => h.textContent).join("|")`)) ===
-      "File|Playback|Moving around|A–B loop|Marks|Video|Help", // Video window (src/features/video-window/): "Video"
+      "File|Edit|Playback|Moving around|A–B loop|Marks|Video|Help", // Video window (src/features/video-window/): "Video"
   );
   check("the shortcuts dialog starts closed", !(await js(`shortcutsDialog.open`)));
   // Nothing can be highlighted, except text in fields being edited.
