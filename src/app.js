@@ -105,7 +105,9 @@
  *                  tuning (measuring a song's tuning, and the Fine that
  *                  brings it to another A), search-history (the From
  *                  YouTube dialog's past searches), undo (the history
- *                  of undoable changes, for features/undo.js)
+ *                  of undoable changes, for features/undo.js),
+ *                  shortcut-match (which shortcut a key press is, for
+ *                  ui/shortcuts.js)
  *   themes/        Colour themes: palettes.js (every theme) and index.js
  *                  (the pure logic, the marks' colours); independent of
  *                  everything else (the main process uses it too)
@@ -524,6 +526,8 @@ function escape() {
   cancelMarking();
 }
 
+// menuBar: on a Mac, EarBee's menu bar has the key too and runs it instead
+// (electron/app-menu.js), so it runs once.
 /** @type {Shortcut[]} */
 const SHORTCUTS = [
   {
@@ -531,27 +535,41 @@ const SHORTCUTS = [
     codes: ["KeyO"],
     ctrl: true,
     anytime: true,
+    menuBar: true,
     keys: ["O"],
     description: "Open a song, video or project",
     down: () => dom.fileInput.click(),
   },
-  { group: "File", codes: ["KeyS"], ctrl: true, keys: ["S"], description: "Save the project", down: saveProject },
+  {
+    group: "File",
+    codes: ["KeyS"],
+    ctrl: true,
+    menuBar: true,
+    keys: ["S"],
+    description: "Save the project",
+    down: saveProject,
+  },
   {
     group: "File",
     codes: ["KeyS"],
     ctrl: true,
     shift: true,
+    menuBar: true,
     keys: ["S"],
     description: "Save the project as…",
     down: saveProjectAs,
   },
   // Undo and redo (features/undo.js). In a text field (a mark's name), the
-  // field's own undo.
+  // field's own undo. They go by the letter, not the key's place, as a text
+  // field's undo and the Mac's menu do: Ctrl+Z is the key printed Z on a
+  // German or French keyboard too (core/shortcut-match.js).
   {
     group: "Edit",
     codes: ["KeyZ"],
+    letter: "z",
     ctrl: true,
     inTextFields: false,
+    menuBar: true,
     keys: ["Z"],
     description: "Undo (marks and regions)",
     down: undo,
@@ -559,14 +577,26 @@ const SHORTCUTS = [
   {
     group: "Edit",
     codes: ["KeyZ"],
+    letter: "z",
     ctrl: true,
     shift: true,
     inTextFields: false,
+    menuBar: true,
     keys: ["Z"],
     description: "Redo",
     down: redo,
   },
-  { group: "Edit", codes: ["KeyY"], ctrl: true, inTextFields: false, keys: ["Y"], description: "Redo", down: redo },
+  // Ctrl+Y isn't in the Mac's menu, so it's always the page's.
+  {
+    group: "Edit",
+    codes: ["KeyY"],
+    letter: "y",
+    ctrl: true,
+    inTextFields: false,
+    keys: ["Y"],
+    description: "Redo",
+    down: redo,
+  },
   {
     group: "Playback",
     codes: ["Space"],

@@ -169,10 +169,14 @@ contextBridge.exposeInMainWorld("earbee", {
     registerMedia: (file) => ipcRenderer.invoke("project:register-media", pathOf(file)),
     // { path, name, sections, media: { name, url }, embedded, linkable, relinked }
     open: (file) => ipcRenderer.invoke("project:open", pathOf(file)),
-    // File › Open in a Mac's menu bar: the native Open dialog, then what
-    // open answers for a project, or { ok: true, media: { name, url } } for
-    // a song or video (as recent.open), or { ok: false, canceled?, error? }.
+    // File › Open in a Mac's menu bar: the native Open dialog. The main
+    // process keeps the file; this answers { ok: true, name } or
+    // { ok: false, canceled?, error? }.
     choose: () => ipcRenderer.invoke("project:choose"),
+    // Then, once unsaved changes are dealt with, opening it: what open
+    // answers for a project, or { ok: true, media: { name, url } } for a
+    // song or video (as recent.open).
+    openChosen: () => ipcRenderer.invoke("project:open-chosen"),
     // { file (null: ask), mediaUrl, embed, duration, sections } → { path, name, embedded, linkable }.
     // `file` must be a path open or save gave this window (project-files.js).
     save: (request) => ipcRenderer.invoke("project:save", request),

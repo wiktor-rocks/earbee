@@ -11,13 +11,15 @@
 // process drops them too while a native dialog is up; this covers the
 // moments between, such as Save As's own dialog closing before the system's
 // Save dialog opens). One of the page's own menus open (File, the beats, a
-// right-click menu) closes first: the page's keys do nothing then, so ⌘S
-// and ⌘O reach the menu bar, and a click there should always do something.
+// right-click menu) closes first: a click there should always do something.
+//
+// The keys the menu bar has too (⌘O, ⌘S, ⇧⌘S, ⌘Z, ⇧⌘Z) come only from
+// here: the page leaves them to the menu bar (a shortcut's menuBar,
+// src/core/shortcut-match.js), so each runs once.
 //
 // Undo and Redo in a text field (a mark's name, a search) are the field's
-// own, whatever else is open: the page leaves ⌘Z alone there (its
-// shortcut's inTextFields), so it comes here, as on a Mac a text field's
-// undo always comes from the menu bar.
+// own, whatever else is open, as on a Mac a text field's undo always comes
+// from the menu bar.
 import { openShortcuts } from "./layout.js";
 import { isLoading } from "./open-file.js";
 import { openDownloadDialog } from "./download.js";

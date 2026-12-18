@@ -43,6 +43,25 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: Fixes from a code review: Z held, Open's order, Undo by its letter, a Mac's ⌘ keys once
+
+- **What:** four fixes to today's undo and redo and the Mac's menu bar (neither released yet):
+  - **Letting go of Z stops "Play while held" again.** Since Ctrl+Z became Undo, holding Z played the track but letting go didn't stop it (; still worked).
+  - **A Mac's File › Open shows its dialog first, then asks about unsaved changes,** as the page's own Open does. Before, it asked first: answering Don't save and then cancelling the dialog threw away the last session's kept changes while the song stayed open with them on screen.
+  - **Undo and Redo go by the letter printed on the key,** as a text field's undo and a Mac's menu do. On a German, Swiss or Czech keyboard (Z and Y swapped), Ctrl+Z redid; on a French one, Ctrl+W undid. On a layout that types no Latin letters (Russian, Greek), they stay on the key in Z's and Y's place. Every other shortcut still goes by the key's place (GitHub #6 is about those).
+  - **On a Mac, ⌘Z, ⇧⌘Z, ⌘O, ⌘S and ⇧⌘S run once.** The page's own key and the menu bar's could both have run them: undoing two steps, or showing two Open dialogs.
+- **Why:** `/code-review` of the undo commit found all four. The first three were certain; the Mac one couldn't be checked without a Mac, and is fixed so it can't happen either way.
+- **How:**
+  - Matching a key to a shortcut moved out of `src/ui/shortcuts.js` into a pure `matchShortcut` in `src/core/shortcut-match.js`, with unit tests.
+    - A release goes to the first shortcut on that key that does something on release (`up`). Before, it went to the first one on that key, which was now Undo.
+    - A shortcut with a `letter` (Undo `"z"`, Redo `"z"` and `"y"`) matches `event.key` when that is a Latin letter, otherwise its `codes`.
+    - A shortcut with `menuBar` (Open, Save, Save as, Undo, Redo with Shift) is left alone on a Mac with EarBee's menu bar (`/Macintosh/` in the user agent and the preload's `onMenuCommand`): the key goes on to the menu bar, which runs it. Ctrl+Y has no menu item and stays the page's.
+  - File › Open is now two steps in the main process: `project:choose` shows the dialog and keeps the file chosen for that window, answering only its name; `project:open-chosen` opens it, once. The page asks about unsaved changes in between (`openChosen` in `src/features/project/index.js`). The page still never sends a path.
+- **Where:** `src/core/shortcut-match.js` (new), `src/ui/shortcuts.js` (`menuBar`, the header and the `Shortcut` typedef: `letter`, `menuBar`), `src/app.js` (the File and Edit shortcuts, the file map), `electron/project-files.js` (`project:choose`, `project:open-chosen`, the header), `electron/preload.js` (`project.openChosen`), `src/features/project/index.js` (`openChosen`, `ProjectBridge`), `src/features/app-menu.js` (comment); `tests/unit/shortcut-match.test.mjs` (new), `tests/unit/app-menu.test.mjs`, `tests/e2e/14-marks.cjs`, `tests/e2e/22-recent.cjs`.
+- **Verified by:** `npm run check`; 629 unit (new: a release to Play while held with Undo first; Undo and Redo on QWERTY, QWERTZ, AZERTY and Cyrillic; the keys a Mac's menu bar takes and those it leaves; choosing and then opening, once, only in its own window, a file gone in between); `TB_TOPICS=14 npm test`: 59 e2e (new: Z and ; held play, letting go stops); `TB_TOPICS=16,22 npm test`: 121 e2e (new in 22: the dialog first, then unsaved changes; Cancel keeps them; the dialog cancelled asks nothing and the • stays); `TB_TOPICS=03,04,05 npm test`: 111 e2e; 48 smoke each time. **Not verified:** a Mac (⌘Z undoes one step; ⌘O shows one dialog), a German or French keyboard by hand.
+
+---
+
 ## 2026-12-18: Undo and redo for marks and regions
 
 - **What:** Ctrl+Z takes back the last change to the marks: a point or region added, deleted, moved, renamed or recoloured, or a video's chapters imported. Ctrl+Shift+Z or Ctrl+Y does it again. Each one says what it did in a notification ("Undone: deleted “Verse”", "Redone: added 5 regions"), or "Nothing to undo". In a text field (a mark's name), Ctrl+Z is the text's own undo, as before. On a Mac, Edit › Undo and Redo do the same (⌘Z, ⇧⌘Z). A new song or project starts with nothing to undo. Up to 200 steps are kept.

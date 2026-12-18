@@ -6,10 +6,16 @@
  *
  *   group   the heading it's listed under ("Playback", "Marks", …)
  *   codes   KeyboardEvent.code values (physical keys, any layout)
+ *   letter  the letter it goes by instead of its place, where the key types
+ *           a Latin letter: Ctrl+Z is the key printed Z on any layout
+ *           (core/shortcut-match.js says how) (optional)
  *   ctrl    true if the shortcut is Ctrl (Cmd on a Mac) + the key (optional);
  *           these also work in text fields, unless inTextFields is false
  *   inTextFields  false if, in a text field, the key is left to the field
  *           (Ctrl+Z: the text's own undo) (optional)
+ *   menuBar true if a Mac's menu bar has it too (File › Open, Edit › Undo):
+ *           there the key is left to the menu bar, which runs it once
+ *           (electron/app-menu.js) (optional)
  *   shift   true if the shortcut is Shift + the key (optional)
  *   keys    labels for the shortcuts dialog, one per code
  *   description  what it does, for the shortcuts dialog
@@ -22,6 +28,7 @@
  * ===================================================================== */
 
 import { hasAudio } from "../context.js";
+import { matchShortcut } from "../core/shortcut-match.js";
 import { dom, element, guarded } from "./dom.js";
 
 /**
@@ -32,6 +39,8 @@ import { dom, element, guarded } from "./dom.js";
  * @property {boolean} [shift]
  * @property {boolean} [anytime]
  * @property {boolean} [inTextFields]
+ * @property {string} [letter]
+ * @property {boolean} [menuBar]
  * @property {string[]} keys
  * @property {string} description
  * @property {(event: KeyboardEvent) => void} down
@@ -39,20 +48,9 @@ import { dom, element, guarded } from "./dom.js";
  * @property {boolean} [repeat]
  */
 
-// Shortcuts are plain keys, Shift + key, Ctrl + key or Ctrl + Shift + key
-// (Cmd for Ctrl on a Mac); other presses with Ctrl, and any with Alt, are
-// left to the system. A release matches by key alone, so pressing Shift
-// while holding a play-while-held key can't leave it playing.
-function findShortcut(shortcuts, event) {
-  if (event.altKey) return undefined;
-  const ctrl = event.ctrlKey || event.metaKey;
-  const isRelease = event.type === "keyup";
-  return shortcuts.find(
-    (shortcut) =>
-      shortcut.codes.includes(event.code) &&
-      (isRelease || (Boolean(shortcut.ctrl) === ctrl && Boolean(shortcut.shift) === event.shiftKey)),
-  );
-}
+// A Mac with EarBee's menu bar (electron/app-menu.js): the keys it has too
+// are left to it (a shortcut's menuBar), so each runs once.
+const menuBar = /Macintosh/.test(navigator.userAgent) && Boolean(/** @type {any} */ (window).earbee?.onMenuCommand);
 
 export const isTextField = (target) =>
   target.isContentEditable ||
@@ -77,12 +75,18 @@ const isEnterForControl = (event) =>
   typeof event.target?.closest === "function" &&
   event.target.closest(ACTIVATED_BY_ENTER) !== null;
 
+/**
+ * @param {Shortcut[]} shortcuts
+ * @param {() => boolean} isBlocked
+ * @param {KeyboardEvent} event
+ * @param {Element | null} clickedElement
+ */
 function handleShortcutKey(shortcuts, isBlocked, event, clickedElement) {
   if (isBlocked()) return;
   if (event.code.startsWith("Arrow") && isKeyboardFocusedSlider(event.target, clickedElement)) return;
   if (isEnterForControl(event)) return;
 
-  const shortcut = findShortcut(shortcuts, event);
+  const shortcut = matchShortcut(shortcuts, event, { menuBar });
   if (!shortcut || (isTextField(event.target) && !(shortcut.ctrl && shortcut.inTextFields !== false))) return;
 
   // Also stops e.g. Space from clicking a focused button.

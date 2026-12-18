@@ -62,7 +62,8 @@ import { SECTIONS } from "./sections.js";
  * @typedef {object} ProjectBridge
  * @property {(file: File) => Promise<{ ok: boolean, url?: string, error?: string }>} registerMedia
  * @property {(file: File) => Promise<{ ok: boolean, canceled?: boolean, error?: string } & Partial<OpenedProject>>} open
- * @property {() => Promise<any>} [choose] File › Open in a Mac's menu bar: the native dialog, then what open answers, or a song or video's { media }
+ * @property {() => Promise<any>} [choose] File › Open in a Mac's menu bar: the native dialog; { ok, name } or canceled
+ * @property {() => Promise<any>} [openChosen] Then opening what it chose: what open answers, or a song or video's { media }
  * @property {(request: object) => Promise<{ ok: boolean, canceled?: boolean, error?: string, path?: string,
  *   name?: string, embedded?: boolean, linkable?: boolean }>} save
  * @property {(name: string) => Promise<"save" | "discard" | "cancel">} confirm
@@ -470,13 +471,18 @@ export async function openRecent(id) {
 
 /**
  * File › Open in a Mac's menu bar (src/features/app-menu.js): the main
- * process shows the Open dialog, and answers as for a recent file. (The
- * page's own Open uses its file input; a click sent from the menu doesn't
- * count as the user's, so that input wouldn't open.)
+ * process shows the Open dialog, then opens what was chosen and answers as
+ * for a recent file. Unsaved changes are asked about in between, as the
+ * page's own Open does it: cancelling the dialog loses nothing. (The page's
+ * own Open uses its file input; a click sent from the menu doesn't count
+ * as the user's, so that input wouldn't open.)
  */
 export async function openChosen() {
-  if (!bridge?.choose || !(await confirmUnsaved())) return;
-  const opened = await bridge.choose();
+  if (!bridge?.choose || !bridge.openChosen) return;
+  const chosen = await bridge.choose();
+  if (!chosen.ok) return showOpenedProject(chosen);
+  if (!(await confirmUnsaved())) return;
+  const opened = await bridge.openChosen();
   return opened.ok && !opened.sections ? openMedia(opened.media) : showOpenedProject(opened);
 }
 

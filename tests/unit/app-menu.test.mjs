@@ -1,5 +1,6 @@
 // electron/app-menu.js: a Mac's menu bar, the commands it sends to the
-// pages, and File › Open's dialog (electron/project-files.js, "project:choose").
+// pages, and File › Open's dialog (electron/project-files.js, "project:choose"
+// and "project:open-chosen").
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -360,33 +361,56 @@ describe("File › Open's dialog", () => {
       open: async (from, file) => (opened.push([from, file]), { ok: true, path: file, sections: {} }),
     });
     // The page sends nothing but the request: a path it added is ignored.
-    const choose = () => handlers.get("project:choose")({ sender }, "/etc/passwd");
-    return { choose, mediaFiles, opened, asked };
+    const choose = (from = sender) => handlers.get("project:choose")({ sender: from }, "/etc/passwd");
+    const openChosen = (from = sender) => handlers.get("project:open-chosen")({ sender: from }, "/etc/passwd");
+    return { choose, openChosen, mediaFiles, opened, asked };
   }
 
-  test("a song or video: its URL, from the path the dialog gave", async () => {
-    const { choose, mediaFiles, asked } = setup(songFile);
-    const answer = await choose();
-    assert.equal(answer.ok, true);
-    assert.equal(answer.media.name, "song.mp3");
-    assert.equal(mediaFiles.lookup(answer.media.url).path, songFile);
+  test("choosing opens nothing yet: it answers the name, for asking about unsaved changes", async () => {
+    const { choose, opened, asked } = setup(projectFile);
+    assert.deepEqual(await choose(), { ok: true, name: "work.ebee" });
+    assert.deepEqual(opened, []);
     assert.deepEqual(asked, [sender]);
   });
 
-  test("a project: opened as the page's own Open opens it", async () => {
-    const { choose, opened } = setup(projectFile);
-    assert.equal((await choose()).path, projectFile);
+  test("a song or video: then its URL, from the path the dialog gave", async () => {
+    const { choose, openChosen, mediaFiles } = setup(songFile);
+    await choose();
+    const answer = await openChosen();
+    assert.equal(answer.ok, true);
+    assert.equal(answer.media.name, "song.mp3");
+    assert.equal(mediaFiles.lookup(answer.media.url).path, songFile);
+  });
+
+  test("a project: then opened as the page's own Open opens it", async () => {
+    const { choose, openChosen, opened } = setup(projectFile);
+    await choose();
+    assert.equal((await openChosen()).path, projectFile);
     assert.deepEqual(opened, [[sender, projectFile]]);
   });
 
-  test("canceled: nothing opens", async () => {
-    const { choose, opened } = setup(null);
+  test("canceled: nothing to open", async () => {
+    const { choose, openChosen, opened } = setup(null);
     assert.deepEqual(await choose(), { ok: false, canceled: true });
+    assert.equal((await openChosen()).ok, false);
     assert.deepEqual(opened, []);
   });
 
-  test("a file that isn't there: says so", async () => {
-    const { choose } = setup(path.join(folder, "gone.mp3"));
-    assert.deepEqual(await choose(), { ok: false, error: "Not a file." });
+  test("what was chosen opens once, and only in its own window", async () => {
+    const { choose, openChosen, opened } = setup(projectFile);
+    await choose();
+    assert.deepEqual(await openChosen({ id: 2 }), { ok: false, error: "Nothing was chosen." });
+    assert.equal((await openChosen()).ok, true);
+    assert.deepEqual(await openChosen(), { ok: false, error: "Nothing was chosen." });
+    assert.deepEqual(opened, [[sender, projectFile]]);
+  });
+
+  test("a file gone since it was chosen: says so", async () => {
+    const gone = path.join(folder, "gone.mp3");
+    fs.writeFileSync(gone, "song");
+    const { choose, openChosen } = setup(gone);
+    await choose();
+    fs.rmSync(gone);
+    assert.deepEqual(await openChosen(), { ok: false, error: "Not a file." });
   });
 });

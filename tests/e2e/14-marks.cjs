@@ -17,6 +17,7 @@ module.exports = async function (h) {
     shot,
     pos,
     ensurePaused,
+    playing,
     check,
     sleep,
     near,
@@ -630,6 +631,19 @@ module.exports = async function (h) {
     await sleep(200);
   };
   const row = (id) => `document.querySelector('#marksList .mark-row[data-id="${id}"]')`;
+  await ensurePaused();
+  // Z is Undo with Ctrl, and "Play while held" without: letting go of it
+  // still stops playback (core/shortcut-match.js: a release goes to the
+  // shortcut with something to do on release, not to Undo above it).
+  for (const code of ["Z", ";"]) {
+    wc.sendInputEvent({ type: "keyDown", keyCode: code });
+    await sleep(300);
+    const held = await playing();
+    wc.sendInputEvent({ type: "keyUp", keyCode: code });
+    await sleep(300);
+    const released = await playing();
+    check(`${code} held plays, and letting go of it stops`, held && !released, JSON.stringify({ held, released }));
+  }
   await click(2);
   await ensurePaused();
   const start = await marksNow();

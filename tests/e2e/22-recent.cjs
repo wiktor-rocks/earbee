@@ -282,15 +282,25 @@ module.exports = async function (h) {
   projectDialogs.choose = alpha;
   await fromMenu("open");
   check(
-    "…unsaved changes are asked about first; Cancel shows no dialog",
-    asked() === "confirm" && (await title()) === "EarBee — beta.wav •",
+    "…with unsaved changes, the dialog first, then they're asked about; Cancel keeps them",
+    asked() === "choose,confirm" && (await title()) === "EarBee — beta.wav •",
     `${asked()} ${await title()}`,
   );
-  projectDialogs.confirm = "discard";
+  projectDialogs.asked.length = 0;
+  projectDialogs.choose = null;
   await fromMenu("open");
   check(
-    "…Don't save, then the dialog",
-    asked() === "confirm,confirm,choose" && (await title()) === "EarBee — alpha.wav",
+    "…the dialog canceled: nothing more is asked, and the changes stay",
+    asked() === "choose" && (await title()) === "EarBee — beta.wav •",
+    `${asked()} ${await title()}`,
+  );
+  projectDialogs.asked.length = 0;
+  projectDialogs.confirm = "discard";
+  projectDialogs.choose = alpha;
+  await fromMenu("open");
+  check(
+    "…Don't save: the file chosen opens",
+    asked() === "choose,confirm" && (await title()) === "EarBee — alpha.wav",
     `${asked()} ${await title()}`,
   );
   const betaEntry = recentFiles.list().files.find((entry) => entry.name === "beta.wav");
@@ -341,8 +351,8 @@ module.exports = async function (h) {
   await idle();
   check("…and the file chosen in it opens", (await title()) === "EarBee — alpha.wav", await title());
 
-  // One of the page's own menus open: the page's keys do nothing then, so
-  // on a Mac ⌘S reaches the menu bar; its command closes the menu first.
+  // One of the page's own menus open: a command from the menu bar closes
+  // it first.
   await js(`fileMenuButton.click()`);
   await sleep(100);
   await js(`recentMenuButton.click()`);

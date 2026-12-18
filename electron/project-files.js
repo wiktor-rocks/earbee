@@ -22,9 +22,11 @@
 //                   saved (ownProjects, below).
 //                   Opening, each blob is served by URL, as the media is.
 //   choose          File › Open in a Mac's menu bar (app-menu.js): the native
-//                   Open dialog, shown here, then what opening that file
-//                   answers: a project as `open` does, else the song or
-//                   video's URL (as a recent file's, recent-files.js).
+//                   Open dialog, shown here. It keeps the file chosen for
+//                   that window and answers only its name, so the page can
+//                   ask about unsaved changes before anything is opened.
+//   open-chosen     then opens it, once: a project as `open` does, else the
+//                   song or video's URL (as a recent file's, recent-files.js).
 //   confirm         Save / Don't save / Cancel, before unsaved changes are lost.
 //   dirty, close    whether the page has unsaved changes, for guardClose().
 //
@@ -340,11 +342,31 @@ function handleProjects(
     }),
   );
   ipcMain.handle("project:open", (event, file) => answer(() => open(event.sender, String(file ?? ""))));
-  // The path comes from the dialog, here, never from the page.
+  // File › Open: the dialog first, then (the page asks about unsaved changes
+  // in between) opening what it chose. The path comes from the dialog, here,
+  // never from the page; it waits in `chosen`, by window, until opened.
+  /** @type {Map<number, string>} */
+  const chosen = new Map();
+  const watched = new WeakSet(); // windows whose closing forgets their choice
   ipcMain.handle("project:choose", (event) =>
     answer(async () => {
-      const file = dialogs.choose ? await dialogs.choose(event.sender) : null;
+      const { sender } = event;
+      chosen.delete(sender.id);
+      const file = dialogs.choose ? await dialogs.choose(sender) : null;
       if (!file) return { ok: false, canceled: true };
+      if (!watched.has(sender)) {
+        watched.add(sender);
+        sender.once?.("destroyed", () => chosen.delete(sender.id));
+      }
+      chosen.set(sender.id, file);
+      return { ok: true, name: path.basename(file) };
+    }),
+  );
+  ipcMain.handle("project:open-chosen", (event) =>
+    answer(async () => {
+      const file = chosen.get(event.sender.id);
+      chosen.delete(event.sender.id);
+      if (!file) return { ok: false, error: "Nothing was chosen." };
       if (project.isProjectName(path.basename(file))) return open(event.sender, file);
       if (!(await isFile(file))) return { ok: false, error: "Not a file." };
       return { ok: true, media: { name: path.basename(file), url: mediaFiles.share(file) } };
