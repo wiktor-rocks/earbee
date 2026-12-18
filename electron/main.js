@@ -7,7 +7,7 @@
 //              it may open, for the video's picture (windows.js).
 //              The main process hears only the page's own messages, and
 //              grants it no permission but writing to the clipboard
-//              (page-guard.js).
+//              and locking the pointer (page-guard.js).
 //   Downloads  Through the page's bridge (preload.js): downloading a link
 //              with yt-dlp, or searching by keywords, done here in
 //              downloader.js; a result can be opened in the browser. The page reads the
@@ -83,7 +83,7 @@ const { createRecentFiles, handleRecentFiles } = require("./recent-files");
 const { createSessionStore, handleSessions, openWithKeptChanges } = require("./session-store");
 const { createUnsavedDownloads, BEAT_MS } = require("./unsaved-downloads");
 const { handleSplash, loadWindowState, rememberWindowState, showAfterSplash } = require("./windows");
-const { allowVideoWindow, handleVideoWindows } = require("./windows"); // Video window (src/features/video-window/)
+const { allowVideoWindow, handleVideoWindows, videoWindowOwner } = require("./windows"); // Video window (src/features/video-window/)
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
 const { handleUpdates, updateMode } = require("./updates"); // Updates (src/features/updates.js)
 const { limitPermissions, trustedIpc } = require("./page-guard");
@@ -176,7 +176,22 @@ const projectState = new Map(); // each page's unsaved changes (project-files.js
 
 // The native dialogs for project files, over the window that asked.
 const owner = (sender) => BrowserWindow.fromWebContents(sender);
-const withOwner = (sender, show, options) => (owner(sender) ? show(owner(sender), options) : show(options));
+// How many are up for each page, by webContents id: a Mac's menu bar sends
+// no command to a page with one up (app-menu.js).
+const dialogsUp = new Map();
+async function withDialog(sender, show) {
+  const id = sender?.id;
+  dialogsUp.set(id, (dialogsUp.get(id) ?? 0) + 1);
+  try {
+    return await show();
+  } finally {
+    const left = dialogsUp.get(id) - 1;
+    if (left > 0) dialogsUp.set(id, left);
+    else dialogsUp.delete(id);
+  }
+}
+const withOwner = (sender, show, options) =>
+  withDialog(sender, () => (owner(sender) ? show(owner(sender), options) : show(options)));
 const PROJECT_FILTERS = [{ name: "EarBee projects", extensions: ["ebee"] }];
 const projectDialogs = {
   async save(sender, defaultPath) {
@@ -204,9 +219,9 @@ const projectDialogs = {
     /** @type {import("electron").OpenDialogOptions} */
     const options = { title: "Open a song, video or project", properties: ["openFile"] };
     const shown = owner(sender)?.isVisible() ? owner(sender) : null;
-    const { canceled, filePaths } = await (shown
-      ? dialog.showOpenDialog(shown, options)
-      : dialog.showOpenDialog(options));
+    const { canceled, filePaths } = await withDialog(sender, () =>
+      shown ? dialog.showOpenDialog(shown, options) : dialog.showOpenDialog(options),
+    );
     return canceled || !filePaths.length ? null : filePaths[0];
   },
   async confirm(sender, name) {
@@ -400,6 +415,9 @@ app.whenReady().then(() => {
     windows: () => [...mainWindows],
     focused: () => BrowserWindow.getFocusedWindow(),
     newWindow: createWindow,
+    // A video window in front: its own app window (Video window (src/features/video-window/)).
+    ownerOf: (win) => [...mainWindows].find((own) => own.webContents.id === videoWindowOwner(win)) ?? null,
+    dialogUp: (contents) => dialogsUp.has(contents.id),
     packaged: app.isPackaged,
     appName: app.name,
   });

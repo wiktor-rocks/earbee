@@ -1,5 +1,5 @@
 // electron/page-guard.js: the handlers hear only the app's own page, and
-// the page gets no permission but the clipboard.
+// the page gets no permission but the clipboard and the pointer lock.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createRequire } from "node:module";
@@ -84,7 +84,7 @@ describe("trustedIpc", () => {
 });
 
 describe("limitPermissions", () => {
-  test("the clipboard only", () => {
+  test("the clipboard and the knobs' pointer lock only", () => {
     let request;
     let check;
     limitPermissions({
@@ -96,8 +96,10 @@ describe("limitPermissions", () => {
       request(null, permission, (allowed) => (answer = allowed));
       return answer;
     };
-    assert.equal(asked("clipboard-sanitized-write"), true);
-    assert.equal(check(null, "clipboard-sanitized-write"), true);
+    for (const permission of ["clipboard-sanitized-write", "pointerLock"]) {
+      assert.equal(asked(permission), true, permission);
+      assert.equal(check(null, permission), true, permission);
+    }
     for (const permission of ["media", "notifications", "geolocation", "clipboard-read", "openExternal"]) {
       assert.equal(asked(permission), false, permission);
       assert.equal(check(null, permission), false, permission);

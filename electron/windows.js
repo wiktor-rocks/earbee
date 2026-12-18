@@ -256,8 +256,18 @@ function allowVideoWindow(win, { icon, extraOptions = {} } = {}) {
   contents.on("render-process-gone", () => closeChild(true));
 }
 
+// The webContents id of the page whose video window `win` is, or null if
+// it's none. (A video window has no parent window: the page opens it with
+// window.open.) A Mac's menu bar sends its commands there (app-menu.js).
+/** @param {Electron.BrowserWindow | null} win */
+function videoWindowOwner(win) {
+  for (const [id, child] of videoWindows) if (child === win) return id;
+  return null;
+}
+
 module.exports = {
   allowVideoWindow,
+  videoWindowOwner,
   handleSplash,
   handleVideoWindows,
   loadWindowState,

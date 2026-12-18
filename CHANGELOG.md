@@ -43,6 +43,26 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: Fixes from a code review: the knobs' pointer lock, and a Mac's menu bar
+
+- **What:**
+  - **Dragging a knob goes on past the screen's edge again.** Since the security fixes (2026-12-07, not released), a knob drag stopped at the edge of the screen, and each drag logged a refused permission.
+  - **A Mac's menu bar, three fixes:**
+    - With one of the page's own menus open (File, the beats, a right-click menu), a command from the menu bar, or ⌘S and ⌘O, closes it first, then runs. Before, the page's menu stayed open over what the command opened.
+    - Only one command at a time. A second File › Open, Open Recent or Save while a dialog is up (Open, Save, unsaved changes) is ignored. Before, a second Open could load a file while the first dialog was still up.
+    - With a video window in front, a command goes to the window that video belongs to. Before, with two EarBee windows, it went to the newest one.
+- **Why:** `/code-review` on `dev` found all four. The page's own keys do nothing while one of its menus is open, so on a Mac ⌘S went on to the menu bar. Closing the page's menu rather than ignoring the command is the owner's call: a click in the menu bar should always do something.
+- **How:**
+  - `limitPermissions` grants `pointerLock` too: Electron asks the permission handler for `requestPointerLock()` (`src/ui/knob.js`).
+  - The page's side closes every `.menu:popover-open` (each checked again: a side menu closes with its menu), and runs one command at a time (`running`, until its promise settles).
+  - The main process counts the native dialogs up for each page (`withDialog`, wrapping `withOwner` and File › Open's dialog), and `createMenuCommands` drops a command for a page with one up (`dialogUp`). The page's own check covers the moments between two dialogs, such as Save As's own dialog closing before the system's Save dialog opens.
+  - A video window has no parent window (the page opens it with `window.open`), so `getParentWindow()` gave nothing. `videoWindowOwner(win)` finds its page in the video windows' map (`ownerOf`).
+  - Not covered: the page's own Open (Chromium's file chooser, from the page's File menu or Ctrl+O) with a command from the menu bar at the same moment.
+- **Where:** `electron/page-guard.js` (`ALLOWED_PERMISSIONS`, comment), `electron/main.js` (the "Security" comment, `withDialog`, `dialogsUp`, `projectDialogs.choose`, `handleAppMenu`'s `ownerOf` and `dialogUp`), `electron/app-menu.js` (`createMenuCommands`: `ownerOf`, `dialogUp`; `handleAppMenu`), `electron/windows.js` (`videoWindowOwner`), `src/features/app-menu.js` (`closeMenus`, `running`); `tests/unit/page-guard.test.mjs`, `tests/unit/app-menu.test.mjs`, `tests/e2e/harness.cjs` (the stand-in dialogs counted, `dialogUp`), `tests/e2e/22-recent.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=13,18,22 npm test`: 596 unit (new: the pointer lock granted; a video window's command to its own window, not the newest; a command dropped while a dialog is up, and sent once it's down; `handleAppMenu` passing both on), 182 e2e (new in 22: a second Open and an Open Recent dropped while Open's dialog is up, then the file chosen opens; the File menu and its Open recent closed by Save As from the menu bar; the right-click menu closed by Settings), 48 smoke. **Not verified:** the pointer lock in a real window (the tests' offscreen window never gets one): drag the speed knob far up in `npm start`; the cursor hides, the value keeps changing past the screen's edge, and Settings › Notifications shows no refused permission. Anything on a Mac.
+
+---
+
 ## 2026-12-18: A Mac's menu bar has File › Open, Open Recent, Save and the rest
 
 - **What:** on a Mac, the menu bar at the top of the screen has EarBee's own menus:

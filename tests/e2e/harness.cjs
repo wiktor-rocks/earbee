@@ -109,10 +109,25 @@ async function createHarness() {
   });
   // Project files as main.js handles them, with stand-in dialogs: each
   // answers what `projectDialogs` holds (save/locate/choose: a path or null;
-  // confirm: "save" | "discard" | "cancel") and is recorded in `asked`.
+  // confirm: "save" | "discard" | "cancel") and is recorded in `asked`. A
+  // promise there keeps that dialog up until it settles. Each counts as up
+  // for its page meanwhile (`dialogsUp`, by webContents id), as main.js counts
+  // the real ones.
   const projectDialogs = { save: null, locate: null, choose: null, confirm: "discard", asked: [] };
   const { createProjectFiles, handleProjects } = require(path.join(PROJECT, "electron", "project-files.js"));
-  const answer = (kind) => async (_sender, detail) => (projectDialogs.asked.push([kind, detail]), projectDialogs[kind]);
+  const dialogsUp = new Map();
+  const answer = (kind) => async (sender, detail) => {
+    projectDialogs.asked.push([kind, detail]);
+    const id = sender?.id;
+    dialogsUp.set(id, (dialogsUp.get(id) ?? 0) + 1);
+    try {
+      return await projectDialogs[kind];
+    } finally {
+      const left = dialogsUp.get(id) - 1;
+      if (left > 0) dialogsUp.set(id, left);
+      else dialogsUp.delete(id);
+    }
+  };
   const stubDialogs = {
     save: answer("save"),
     locate: answer("locate"),
@@ -181,6 +196,7 @@ async function createHarness() {
     windows: () => [win],
     focused: () => win,
     newWindow: () => win,
+    dialogUp: (contents) => dialogsUp.has(contents.id),
     packaged: false,
     appName: "EarBee",
     platform: "linux",

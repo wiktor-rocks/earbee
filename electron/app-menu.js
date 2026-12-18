@@ -9,15 +9,18 @@
 // window a command by name (COMMANDS), which src/features/app-menu.js runs
 // through the page's usual steps (unsaved changes asked about first); a
 // command carries no path, only a recent entry's id. With no window open,
-// one opens first and gets the command once its page is listening.
+// one opens first and gets the command once its page is listening. While
+// a native dialog is up for the window (Open, Save, unsaved changes), a
+// command is dropped: a Mac's menu bar can still be used then, and a
+// second Open would open over the first.
 //
 //   menuTemplate({ appName, recent, packaged, run, newWindow, clearRecent })
 //       the menu, as Menu.buildFromTemplate takes it (plain objects, so
 //       the tests can read it without a Mac)
-//   createMenuCommands({ windows, focused, newWindow })
+//   createMenuCommands({ windows, focused, newWindow, ownerOf, dialogUp })
 //       { run(command, id?), listening(contents) }: sends a command to the
 //       window in front, or to a new one once it listens
-//   handleAppMenu(ipcMain, { Menu, recentFiles, windows, focused, newWindow, packaged, appName })
+//   handleAppMenu(ipcMain, { Menu, recentFiles, windows, focused, newWindow, ownerOf, dialogUp, packaged, appName })
 //       sets the menu (and again when the recent files change), and hears
 //       each page say it's listening
 const { CONFIG } = require("../src/config.js");
@@ -113,16 +116,24 @@ function menuTemplate({ appName, recent, packaged, run, newWindow, clearRecent }
 }
 
 /**
+ * @typedef {object} CommandOptions
+ * @property {() => import("electron").BrowserWindow[]} windows The app's own windows, oldest first.
+ * @property {() => import("electron").BrowserWindow | null} focused The window in front, if any.
+ * @property {() => import("electron").BrowserWindow} newWindow Opens an app window.
+ * @property {(win: import("electron").BrowserWindow) => import("electron").BrowserWindow | null} [ownerOf]
+ *   The app window a video window belongs to (windows.js, videoWindowOwner), or null.
+ * @property {(contents: import("electron").WebContents) => boolean} [dialogUp] Whether a native dialog is up for the page.
+ */
+
+/**
  * Sends each command to the window in front (a video window's own app
  * window, if that's in front), or opens a window for it when there's
  * none. A page gets commands once it says it's listening; until then (a
- * window just opened, a page reloading) they wait.
- * @param {object} options
- * @param {() => import("electron").BrowserWindow[]} options.windows The app's own windows, oldest first.
- * @param {() => import("electron").BrowserWindow | null} options.focused The window in front, if any.
- * @param {() => import("electron").BrowserWindow} options.newWindow Opens an app window.
+ * window just opened, a page reloading) they wait. A command for a window
+ * with a native dialog up is dropped.
+ * @param {CommandOptions} options
  */
-function createMenuCommands({ windows, focused, newWindow }) {
+function createMenuCommands({ windows, focused, newWindow, ownerOf = () => null, dialogUp = () => false }) {
   /** @type {Set<number>} pages listening, by webContents id */
   const listening = new Set();
   /** @type {Map<number, { command: string, id?: string }[]>} commands waiting for a page to listen */
@@ -134,8 +145,8 @@ function createMenuCommands({ windows, focused, newWindow }) {
     const own = windows().filter((win) => !win.isDestroyed());
     const front = focused();
     if (front && own.includes(front)) return front;
-    const parent = front?.getParentWindow?.();
-    if (parent && own.includes(parent)) return parent;
+    const owner = front ? ownerOf(front) : null;
+    if (owner && own.includes(owner)) return owner;
     return own.at(-1) ?? null;
   }
 
@@ -150,7 +161,9 @@ function createMenuCommands({ windows, focused, newWindow }) {
     run(command, id) {
       if (!COMMANDS.includes(command)) return;
       const message = id === undefined ? { command } : { command, id: String(id) };
-      send((target() ?? newWindow()).webContents, message);
+      const win = target();
+      if (win && dialogUp(win.webContents)) return;
+      send((win ?? newWindow()).webContents, message);
     },
 
     /** A page has started listening (preload.js): what waited for it, it gets now. */
@@ -178,21 +191,17 @@ function createMenuCommands({ windows, focused, newWindow }) {
  * Sets the Mac's menu bar (only on a Mac: elsewhere there is none), and
  * hears the pages say they're listening.
  * @param {import("electron").IpcMain} ipcMain
- * @param {object} options
- * @param {typeof import("electron").Menu} options.Menu
- * @param {ReturnType<typeof import("./recent-files").createRecentFiles>} options.recentFiles
- * @param {() => import("electron").BrowserWindow[]} options.windows
- * @param {() => import("electron").BrowserWindow | null} options.focused
- * @param {() => import("electron").BrowserWindow} options.newWindow
- * @param {boolean} options.packaged
- * @param {string} options.appName
- * @param {string} [options.platform]
+ * @param {CommandOptions & {
+ *   Menu: typeof import("electron").Menu,
+ *   recentFiles: ReturnType<typeof import("./recent-files").createRecentFiles>,
+ *   packaged: boolean,
+ *   appName: string,
+ *   platform?: string,
+ * }} options
  */
-function handleAppMenu(
-  ipcMain,
-  { Menu, recentFiles, windows, focused, newWindow, packaged, appName, platform = process.platform },
-) {
-  const commands = createMenuCommands({ windows, focused, newWindow });
+function handleAppMenu(ipcMain, { Menu, recentFiles, packaged, appName, platform = process.platform, ...options }) {
+  const { newWindow } = options;
+  const commands = createMenuCommands(options);
   ipcMain.on("menu:listening", (event) => commands.listening(event.sender));
   if (platform !== "darwin") return commands;
   const build = () =>

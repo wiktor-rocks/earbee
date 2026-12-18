@@ -13,8 +13,9 @@
 // its own), so this changes nothing for it. It's one more wall, for free.
 //
 // Permissions: the page asks for none but writing to the clipboard (the
-// notification log's Copy); everything else (the camera, the microphone,
-// notifications, …) is refused. A refused request is logged, so one the app
+// notification log's Copy) and locking the pointer (dragging a knob,
+// src/ui/knob.js, which goes on past the screen's edge); everything else
+// (the camera, the microphone, notifications, …) is refused. A refused request is logged, so one the app
 // starts needing shows up in Settings › Notifications.
 const { fileURLToPath } = require("url");
 const { pathKey } = require("./paths");
@@ -79,7 +80,7 @@ function trustedIpc(ipcMain, pageFile) {
   return /** @type {any} */ (trusted);
 }
 
-const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write"]);
+const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write", "pointerLock"]);
 
 /**
  * Refuses the page every permission but ALLOWED_PERMISSIONS.

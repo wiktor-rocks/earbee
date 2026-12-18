@@ -6,7 +6,13 @@
 // bridge, and nothing here runs.
 //
 // Not over a dialog or while a file loads, as the page's own keys (a
-// Mac's menu bar can be used whatever the window is showing).
+// Mac's menu bar can be used whatever the window is showing), and one
+// command at a time: a second waits for nothing, it's dropped (the main
+// process drops them too while a native dialog is up; this covers the
+// moments between, such as Save As's own dialog closing before the system's
+// Save dialog opens). One of the page's own menus open (File, the beats, a
+// right-click menu) closes first: the page's keys do nothing then, so ⌘S
+// and ⌘O reach the menu bar, and a click there should always do something.
 import { openShortcuts } from "./layout.js";
 import { isLoading } from "./open-file.js";
 import { openDownloadDialog } from "./download.js";
@@ -30,11 +36,22 @@ const COMMANDS = {
   "report-bug": () => reportBug(),
 };
 
-const busy = () => isLoading() || document.querySelector("dialog[open]") !== null;
+let running = false; // a command hasn't finished yet
+
+const busy = () => running || isLoading() || document.querySelector("dialog[open]") !== null;
+
+// (A side menu closes with its menu: each is checked again before it's closed.)
+const closeMenus = () => {
+  for (const menu of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".menu:popover-open")))
+    if (menu.matches(":popover-open")) menu.hidePopover();
+};
 
 export function bindAppMenu() {
   bridge?.onMenuCommand?.(({ command, id }) => {
     const run = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : null;
-    if (run && !busy()) guarded(run)(id);
+    if (!run || busy()) return;
+    closeMenus();
+    running = true;
+    guarded(run)(id).finally(() => (running = false));
   });
 }

@@ -320,6 +320,58 @@ module.exports = async function (h) {
     await js(`${dialog}.close()`);
     await sleep(150);
   }
+
+  // One at a time: with Open's dialog kept up (a promise), a second Open
+  // and an Open Recent are dropped; then the dialog answers.
+  /** @type {(file: string) => void} */
+  let answerOpen = () => {};
+  projectDialogs.choose = new Promise((resolve) => (answerOpen = resolve));
+  projectDialogs.asked.length = 0;
+  menu.run("open");
+  await sleep(300);
+  menu.run("open");
+  menu.run("recent", recentFiles.list().files.find((entry) => entry.name === "alpha.wav")?.id);
+  await sleep(500);
+  check(
+    "while Open's dialog is up, a second Open and an Open Recent from the menu bar are dropped",
+    asked() === "choose" && (await title()) === "EarBee — beta.wav",
+    `${asked()} ${await title()}`,
+  );
+  answerOpen(alpha);
+  await idle();
+  check("…and the file chosen in it opens", (await title()) === "EarBee — alpha.wav", await title());
+
+  // One of the page's own menus open: the page's keys do nothing then, so
+  // on a Mac ⌘S reaches the menu bar; its command closes the menu first.
+  await js(`fileMenuButton.click()`);
+  await sleep(100);
+  await js(`recentMenuButton.click()`);
+  await sleep(100);
+  const menusOpen = await js(`[fileMenu, fileMenuRecent].every((menu) => menu.matches(":popover-open"))`);
+  menu.run("save-as");
+  await sleep(300);
+  const after = await js(
+    `({ file: fileMenu.matches(":popover-open"), recent: fileMenuRecent.matches(":popover-open"), save: saveDialog.open })`,
+  );
+  check(
+    "the page's File menu and its Open recent open: Save As from the menu bar closes them, then opens",
+    menusOpen && !after.file && !after.recent && after.save,
+    JSON.stringify({ menusOpen, ...after }),
+  );
+  await js(`saveDialog.close()`);
+  await sleep(150);
+  // (The right-click menu has items only over a mark or a region; opened
+  // empty here, it's the same popover.)
+  await js(`contextMenu.showPopover()`);
+  menu.run("settings");
+  await sleep(300);
+  check(
+    "…the right-click menu too",
+    await js(`!contextMenu.matches(":popover-open") && settingsDialog.open`),
+    JSON.stringify(await js(`({ menu: contextMenu.matches(":popover-open"), settings: settingsDialog.open })`)),
+  );
+  await js(`settingsDialog.close()`);
+  await sleep(150);
   projectDialogs.choose = null;
 
   /* ---------- A file that has gone ---------- */

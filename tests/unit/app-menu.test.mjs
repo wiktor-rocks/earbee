@@ -130,7 +130,8 @@ describe("the menu bar", () => {
 });
 
 // A stand-in window: its page records what it was sent, and can be told
-// it's reloading or gone.
+// it's reloading or gone. (Its parent, as Electron would answer it: a video
+// window has none, which the menu mustn't rely on.)
 function fakeWindow(id, parent = null) {
   const handlers = {};
   const sent = [];
@@ -144,11 +145,13 @@ function fakeWindow(id, parent = null) {
 }
 
 describe("sending the commands", () => {
-  function setup({ windows = [], focused = null } = {}) {
-    const state = { windows, focused, opened: [] };
+  function setup({ windows = [], focused = null, owners = new Map() } = {}) {
+    const state = { windows, focused, opened: [], dialogsUp: new Set() };
     const commands = createMenuCommands({
       windows: () => state.windows,
       focused: () => state.focused,
+      ownerOf: (win) => owners.get(win) ?? null,
+      dialogUp: (contents) => state.dialogsUp.has(contents.id),
       newWindow: () => {
         const win = fakeWindow(100 + state.opened.length);
         state.opened.push(win);
@@ -173,13 +176,29 @@ describe("sending the commands", () => {
     assert.deepEqual(b.sent, []);
   });
 
-  test("the video window in front: to its app window", () => {
-    const app = fakeWindow(1);
-    const video = fakeWindow(2, app);
-    const { commands } = setup({ windows: [app], focused: video });
-    commands.listening(app.webContents);
+  test("a video window in front: to the app window it belongs to, not the newest", () => {
+    const [older, newer] = [fakeWindow(1), fakeWindow(2)];
+    const video = fakeWindow(3); // no parent: opened by window.open
+    const { commands } = setup({ windows: [older, newer], focused: video, owners: new Map([[video, older]]) });
+    commands.listening(older.webContents);
+    commands.listening(newer.webContents);
+    commands.run("save");
+    assert.deepEqual(older.sent, [["menu:command", { command: "save" }]]);
+    assert.deepEqual(newer.sent, []);
+  });
+
+  test("a native dialog up for the window: the command is dropped, not kept", () => {
+    const win = fakeWindow(1);
+    const { commands, state } = setup({ windows: [win], focused: win });
+    commands.listening(win.webContents);
+    state.dialogsUp.add(1);
     commands.run("open");
-    assert.deepEqual(app.sent, [["menu:command", { command: "open" }]]);
+    commands.run("recent", "f1");
+    assert.deepEqual(win.sent, []);
+    assert.equal(state.opened.length, 0, "no window opened for it either");
+    state.dialogsUp.delete(1);
+    commands.run("save");
+    assert.deepEqual(win.sent, [["menu:command", { command: "save" }]]);
   });
 
   test("nothing in front (EarBee in the background): to the newest window", () => {
@@ -265,6 +284,34 @@ describe("setting the menu", () => {
       assert.deepEqual(set, []);
       assert.ok(ipc.has("menu:listening"));
     }
+  });
+
+  test("the window lookups reach the commands: the video's own window, a dialog up", () => {
+    const [app, other, video] = [fakeWindow(1), fakeWindow(2), fakeWindow(3)];
+    let up = true;
+    const ipc = new Map();
+    const commands = handleAppMenu(
+      { on: (channel, listener) => ipc.set(channel, listener) },
+      {
+        Menu: null,
+        recentFiles: { list: () => NO_RECENT, onChange() {}, clear() {} },
+        windows: () => [app, other],
+        focused: () => video,
+        newWindow: () => assert.fail("no new window: there are two"),
+        ownerOf: (win) => (win === video ? app : null),
+        dialogUp: () => up,
+        packaged: true,
+        appName: "EarBee",
+        platform: "linux",
+      },
+    );
+    for (const win of [app, other]) ipc.get("menu:listening")({ sender: win.webContents });
+    commands.run("open");
+    assert.deepEqual(app.sent, []);
+    up = false;
+    commands.run("open");
+    assert.deepEqual(app.sent, [["menu:command", { command: "open" }]]);
+    assert.deepEqual(other.sent, []);
   });
 });
 
