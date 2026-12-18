@@ -33,13 +33,26 @@
  * Shortcuts only fire when a track is loaded (unless `anytime`) and
  * nothing (a load, a dialog) blocks them. Their keys are named, in the
  * dialog and everywhere else, in the user's own layout (ui/key-layout.js).
+ * A key held for a shortcut with `up` is let go, as its release would,
+ * when ⌘ goes up (a Mac drops releases meanwhile) or the window loses
+ * focus (see bindShortcuts).
  * ===================================================================== */
 
 import { hasAudio } from "../context.js";
 import { keyLabel, modifierLabels } from "../core/key-bindings.js";
 import { matchShortcut } from "../core/shortcut-match.js";
 import { dom, element, guarded } from "./dom.js";
-import { bindingText, currentLayout, fillKeys, isMac, keysOf, onKeysChange, shortcutTable } from "./key-layout.js";
+import {
+  bindingText,
+  currentLayout,
+  currentPlaces,
+  fillKeys,
+  isMac,
+  keysOf,
+  missingHere,
+  onKeysChange,
+  shortcutTable,
+} from "./key-layout.js";
 
 /**
  * @typedef {object} Shortcut
@@ -103,7 +116,8 @@ function handleShortcutKey(isBlocked, event, clickedElement, held) {
   if (event.code.startsWith("Arrow") && isKeyboardFocusedSlider(event.target, clickedElement)) return;
   if (isEnterForControl(event)) return;
 
-  const shortcut = started ?? matchShortcut(/** @type {Shortcut[]} */ (shortcutTable()), event, { menuBar });
+  const table = /** @type {Shortcut[]} */ (shortcutTable());
+  const shortcut = started ?? matchShortcut(table, event, { menuBar, places: currentPlaces() });
   // In a text field only Ctrl shortcuts work: by the press, since the
   // user's own keys may differ from the table's (Settings › Shortcuts).
   const withCtrl = event.ctrlKey || event.metaKey;
@@ -122,17 +136,24 @@ function handleShortcutKey(isBlocked, event, clickedElement, held) {
 
 /**
  * A shortcut's keys for the shortcuts dialog: "Ctrl + Shift + S" as keycaps
- * (modifiers once, when all its keys share them), or a Mac's "⇧⌘S".
+ * (modifiers once, when all its keys share them), or a Mac's "⇧⌘S". Keys
+ * this layout doesn't have are left out; with none left, "—".
  * @param {Shortcut} shortcut
  */
 function keycaps(shortcut) {
-  const bindings = keysOf(shortcut);
+  const bindings = keysOf(shortcut).filter((binding) => !missingHere(binding));
   const keys = element("span", { className: "shortcut-keys" });
+  if (!bindings.length) {
+    keys.append("—");
+    return keys;
+  }
   const modifiers = (binding) => modifierLabels(binding).join("+");
   const shared = !isMac && bindings.every((binding) => modifiers(binding) === modifiers(bindings[0]));
   if (shared && bindings.length)
     for (const name of modifierLabels(bindings[0])) keys.append(element("kbd", {}, name), "+");
-  const labels = bindings.map((binding) => (shared ? keyLabel(binding, currentLayout()) : bindingText(binding)));
+  const labels = bindings.map((binding) =>
+    shared ? keyLabel(binding, currentLayout(), currentPlaces()) : bindingText(binding),
+  );
   // Each label once: both backslash keys may print the same.
   [...new Set(labels)].forEach((label, i) => {
     if (i > 0) keys.append("/");
@@ -173,6 +194,17 @@ export function bindShortcuts(isBlocked, target = window) {
   let clickedElement = null; // last element pressed with the pointer here; Tab clears it
   const held = new Map(); // this window's keys held down for a shortcut with a release handler
   const handle = (event) => handleShortcutKey(isBlocked, event, clickedElement, held);
+  // A held key whose release won't come: a Mac reports none for a key let
+  // go while ⌘ is down, and no system does once the window has lost focus.
+  // Each is let go then, as its own release would.
+  const releaseHeld = () => {
+    for (const [code, shortcut] of [...held]) {
+      held.delete(code);
+      guarded(shortcut.up)(new KeyboardEvent("keyup", { code }));
+    }
+  };
+  target.addEventListener("keyup", (event) => event.key === "Meta" && releaseHeld(), { capture: true });
+  target.addEventListener("blur", releaseHeld);
   target.addEventListener("pointerdown", (event) => (clickedElement = event.target), { capture: true });
   target.addEventListener("keydown", (event) => event.key === "Tab" && (clickedElement = null), { capture: true });
   target.addEventListener("keydown", handle);

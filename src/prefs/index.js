@@ -344,7 +344,7 @@ const advancedSection = defineSection({
       key: "sharpJumps",
       type: "choice",
       label: "Memory for sharp video jumps",
-      help: "Right after a jump in a video (a loop going round, Space, a jump to a mark), the picture can be blurry for a moment while the full-quality one is decoded. This keeps memory set aside to have it ready at the loop start, the start point and the nearest marks, so those jumps are sharp at once. More memory covers more of them; 4K videos need the most.",
+      help: "Right after a jump in a video (a loop going round, {key:play.replay}, a jump to a mark), the picture can be blurry for a moment while the full-quality one is decoded. This keeps memory set aside to have it ready at the loop start, the start point and the nearest marks, so those jumps are sharp at once. More memory covers more of them; 4K videos need the most.",
       default: "normal",
       options: [
         { value: "off", label: "Off", detail: "no decoders wait" },

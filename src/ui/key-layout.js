@@ -9,7 +9,9 @@
  * prints on each key, from Chromium's navigator.keyboard.getLayoutMap().
  * The map is read again when a window gets focus, and when a key types
  * something the map didn't expect (the layout was switched meanwhile);
- * every label follows.
+ * every label follows. With it, where each place key is on this layout
+ * (core/key-bindings.js's placesFor: Dvorak's `,` isn't at the US place):
+ * matching and labels both use it.
  *
  *   useShortcutKeys(table)   the shortcuts and their current keys (app.js's
  *                            SHORTCUTS, with the user's own keys applied by
@@ -26,6 +28,8 @@
  *   fillKeys(template)       the text itself, for a one-off message
  *   shortcutText(id)         a shortcut's main key: "Shift+B", "⇧B"
  *   keysOf(shortcut)         its bindings, for the shortcuts dialog
+ *   currentPlaces()          where place keys went on this layout
+ *   missingHere(binding)     whether a key has no place on this layout
  *   onKeysChange(listener)   called when any label may have changed
  *
  * In index.html a label is written as a template in data-key-title or
@@ -34,7 +38,7 @@
  * becomes "B", or "no key". <id> is the shortcut's `id` in SHORTCUTS.
  * ===================================================================== */
 
-import { comboText, fillKeyTemplate, keysOf } from "../core/key-bindings.js";
+import { comboText, fillKeyTemplate, isMissing, keysOf, placesFor } from "../core/key-bindings.js";
 
 /** @typedef {import("../core/key-bindings.js").Binding} Binding */
 
@@ -52,6 +56,8 @@ let shortcutsById = new Map();
 /** @type {import("../core/key-bindings.js").LayoutMap | undefined} */
 let layout;
 let layoutKey = ""; // the map as text, to tell whether a new read changed anything
+/** @type {import("../core/key-bindings.js").Places} */
+let places = new Map(); // where place keys went on this layout, for this table
 const listeners = new Set();
 /** @type {Set<Document>} */
 const documents = new Set();
@@ -59,18 +65,24 @@ const documents = new Set();
 export { keysOf };
 
 /** One binding as text, in the user's layout and the platform's way. @param {Binding} binding */
-export const bindingText = (binding) => comboText(binding, layout, { mac: isMac });
+export const bindingText = (binding) => comboText(binding, layout, { mac: isMac, places });
 
 /** The layout map, for labels drawn elsewhere (the shortcuts dialog). */
 export const currentLayout = () => layout;
 
+/** Where place keys went on this layout (matching and labels). */
+export const currentPlaces = () => places;
+
+/** Whether a key has no place on this layout. @param {Binding} binding */
+export const missingHere = (binding) => isMissing(binding, places);
+
 /**
  * A shortcut's main key as text ("Shift+B", a Mac's "⇧B"), or "" when it
- * has none. Tooltips name only that one; the shortcuts dialog lists them all.
+ * has none here. Tooltips name only that one; the shortcuts dialog lists them all.
  * @param {string} id
  */
 export function shortcutText(id) {
-  const [binding] = keysOf(shortcutsById.get(id) ?? { codes: [] });
+  const binding = keysOf(shortcutsById.get(id) ?? { codes: [] }).find((key) => !missingHere(key));
   return binding ? bindingText(binding) : "";
 }
 
@@ -101,6 +113,7 @@ export function onKeysChange(listener) {
 }
 
 function refresh() {
+  places = placesFor(table, layout);
   for (const doc of documents) {
     if (doc.defaultView?.closed) {
       documents.delete(doc);

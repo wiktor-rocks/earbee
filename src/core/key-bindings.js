@@ -17,8 +17,16 @@
 //   - Every other key goes by its place (KeyboardEvent.code): `[` and `]`
 //     sit side by side on any layout, whatever is printed on them (Å and ¨
 //     on a Finnish one). Labels show what the user's layout prints there.
+//   - Except where that place types a letter (Dvorak's US `,` place types
+//     W, a French keyboard's US `;` place types M): there the key moves to
+//     the key that types its US symbol (Dvorak's `,`), unless a shortcut
+//     already sits there by its place (the French `;` is Pause / resume):
+//     then it has no key on that layout. placesFor works it out for a
+//     table and a layout; matching and labels take its answer (`places`).
 //   - A binding with a `char` ("?") is whichever key types that character,
-//     Shift or not.
+//     Shift or not, and comes before a place on the same key. So is a key
+//     the user chose that types a symbol from a letter's place (the French
+//     `,`, at the US M's place).
 
 const LATIN_LETTER = /^[a-z]$/i;
 const LETTER_CODE = /^Key([A-Z])$/;
@@ -34,8 +42,10 @@ const OTHER_ALPHABET = /^(?!\p{Script=Latin})\p{L}$/u;
  * @property {boolean} [shift] With Shift.
  *
  * @typedef {{ code: string, key: string }} KeyPress What matching needs of a KeyboardEvent.
- * @typedef {{ get(code: string): string | undefined }} LayoutMap What a key types, by code
- *   (navigator.keyboard.getLayoutMap()); may be missing.
+ * @typedef {{ get(code: string): string | undefined, entries(): Iterable<[string, string]> }} LayoutMap
+ *   What each key types, by code (navigator.keyboard.getLayoutMap()); may be missing.
+ * @typedef {Map<string, string | null>} Places Where a place key went on this layout (placesFor):
+ *   its code, the code it moved to, or null for none.
  */
 
 /** The letter a code is, lower case ("KeyM" → "m"), or undefined. @param {string} code */
@@ -48,7 +58,7 @@ export const letterOf = (code) => LETTER_CODE.exec(code)?.[1].toLowerCase();
  * @returns {Binding}
  */
 export function makeBinding(code, { ctrl = false, shift = false, char } = {}) {
-  const letter = letterOf(code);
+  const letter = char ? undefined : letterOf(code);
   return { code, ...(letter ? { letter } : {}), ...(char ? { char } : {}), ctrl, shift };
 }
 
@@ -68,16 +78,82 @@ export const bindingsOf = (shortcut) =>
  */
 export const keysOf = (shortcut) => shortcut.bindings ?? bindingsOf(shortcut);
 
+/** Whether a binding goes by its place (neither a letter nor a character). @param {Binding} binding */
+const byPlace = (binding) => !binding.letter && !binding.char;
+
+/**
+ * Where a place binding's key is on this layout: its code, the code it
+ * moved to, or null when it has none here.
+ * @param {Binding} binding
+ * @param {Places} [places]
+ */
+const placeOf = (binding, places) => (places?.has(binding.code) ? places.get(binding.code) : binding.code);
+
+/**
+ * Whether a binding has no key on this layout (its place types a letter,
+ * and its symbol's key is another shortcut's).
+ * @param {Binding} binding
+ * @param {Places} [places]
+ */
+export const isMissing = (binding, places) => byPlace(binding) && placeOf(binding, places) === null;
+
+/**
+ * Where the place keys go on this layout: for each place binding in
+ * `table` whose key types a Latin letter here, the code of the key that
+ * types its US symbol, or null when there's none, or a shortcut already
+ * sits there by its place. Keys that don't move aren't in it.
+ * @param {{ codes: string[], ctrl?: boolean, shift?: boolean, char?: string, bindings?: Binding[] }[]} table
+ * @param {LayoutMap} [layout]
+ * @returns {Places}
+ */
+export function placesFor(table, layout) {
+  /** @type {Places} */
+  const places = new Map();
+  if (!layout) return places;
+  const taken = new Set(
+    table
+      .flatMap(keysOf)
+      .filter(byPlace)
+      .map((binding) => binding.code),
+  );
+  const printed = [...layout.entries()];
+  for (const code of [...taken]) {
+    if (!LATIN_LETTER.test(layout.get(code) ?? "")) continue;
+    const target = US[code] && printed.find(([, char]) => char === US[code])?.[0];
+    places.set(code, target && !taken.has(target) ? target : null);
+    if (target) taken.add(target);
+  }
+  return places;
+}
+
 /**
  * Whether a press is on the binding's key (modifiers aside).
  * @param {Binding} binding
  * @param {KeyPress} press
+ * @param {Places} [places] Where place keys went on this layout.
  */
-export function onKey(binding, { code, key }) {
+export function onKey(binding, { code, key }, places) {
   if (binding.char) return key === binding.char;
   if (LATIN_LETTER.test(key)) return key.toLowerCase() === binding.letter;
   if (binding.letter) return OTHER_ALPHABET.test(key) && code === binding.code;
-  return code === binding.code;
+  return code === placeOf(binding, places);
+}
+
+/**
+ * The binding a press makes, for the user's own keys: a Latin letter by
+ * its letter (stored as its US place, so the same key on an alphabet
+ * without Latin letters); a symbol typed at a letter's place by its
+ * character (a French `,`), since that place is a letter elsewhere; any
+ * other key by its place. Ctrl (or Cmd) and Shift as held.
+ * @param {{ code: string, key: string, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean }} press
+ * @returns {Binding}
+ */
+export function bindingFromPress({ code, key, ctrlKey, metaKey, shiftKey }) {
+  const held = { ctrl: ctrlKey || metaKey, shift: shiftKey };
+  if (LATIN_LETTER.test(key)) return makeBinding(`Key${key.toUpperCase()}`, held);
+  if (letterOf(code) && [...key].length === 1 && key.trim() && !OTHER_ALPHABET.test(key))
+    return makeBinding(code, { ...held, char: key });
+  return makeBinding(code, held);
 }
 
 /**
@@ -149,15 +225,19 @@ function keycap(char) {
 
 /**
  * What the binding's key is called, without its modifiers: the letter, the
- * character the user's layout prints on that place, or the key's name.
+ * character the user's layout prints on that place (or where it moved), or
+ * the key's name. A key missing on this layout keeps its US name.
  * @param {Binding} binding
  * @param {LayoutMap} [layout]
+ * @param {Places} [places]
  */
-export function keyLabel(binding, layout) {
+export function keyLabel(binding, layout, places) {
   if (binding.char) return binding.char;
   if (binding.letter) return binding.letter.toUpperCase();
   if (NAMES[binding.code]) return NAMES[binding.code];
-  const printed = layout?.get(binding.code);
+  const at = placeOf(binding, places);
+  if (at === null) return nameOf(binding.code);
+  const printed = layout?.get(at);
   // A printable character (a dead key may come back empty or as a space).
   if (printed && printed.trim() && [...printed].length === 1) return keycap(printed);
   return nameOf(binding.code);
@@ -182,10 +262,10 @@ export function modifierLabels(binding, { mac = false } = {}) {
  * (its symbols written together, as its menus do).
  * @param {Binding} binding
  * @param {LayoutMap} [layout]
- * @param {{ mac?: boolean }} [options]
+ * @param {{ mac?: boolean, places?: Places }} [options]
  */
-export function comboText(binding, layout, { mac = false } = {}) {
-  const parts = [...modifierLabels(binding, { mac }), keyLabel(binding, layout)];
+export function comboText(binding, layout, { mac = false, places } = {}) {
+  const parts = [...modifierLabels(binding, { mac }), keyLabel(binding, layout, places)];
   return parts.join(mac ? "" : "+");
 }
 

@@ -384,7 +384,7 @@ import { beatsAction, bindBeats, isBeatMenuOpen, snapForDrag, toggleBeatClick } 
 import { bindVideoWindow, toggleVideoWindow, videoPictureChanged } from "./features/video-window/index.js"; // Video window (src/features/video-window/)
 import { bindStems } from "./features/stems/index.js"; // Stems (src/features/stems/)
 import { bindTuning, tune } from "./features/tuning.js"; // Tuning (src/features/tuning.js)
-import { bindFileDrop, bindFileInput, bindLoadCancel, isLoading } from "./features/open-file.js";
+import { bindFileDrop, bindFileInput, bindLoadCancel, chooseFile, isLoading } from "./features/open-file.js";
 import { bindProject, isSaveDialogOpen, openFile, saveProject, saveProjectAs } from "./features/project/index.js";
 import { bindCustomShortcuts } from "./features/custom-shortcuts.js"; // Custom shortcuts (src/features/custom-shortcuts.js)
 import { bindSettings, isSettingsOpen } from "./features/settings.js";
@@ -556,7 +556,7 @@ const SHORTCUTS = [
     anytime: true,
     menuBar: true,
     description: "Open a song, video or project",
-    down: () => dom.fileInput.click(),
+    down: chooseFile,
   },
   {
     id: "file.save",
@@ -636,7 +636,7 @@ const SHORTCUTS = [
     id: "play.start-here",
     group: "Playback",
     codes: ["KeyS"],
-    description: "Space plays from here next time",
+    description: "{key:play.replay} plays from here next time",
     down: startHere,
   },
   { id: "play.stop", group: "Playback", codes: ["Period"], description: "Stop", down: stop },

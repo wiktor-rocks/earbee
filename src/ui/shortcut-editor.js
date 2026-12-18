@@ -6,9 +6,13 @@
  *   - A key's button, clicked, waits for a key: the next press becomes
  *     that key (Esc stops, Tab moves on). A shortcut has up to two keys
  *     (MAX_KEYS); "+" adds the second, ✕ takes one away.
- *   - A letter is kept as the letter, so it follows it on any layout;
+ *   - A letter is kept as the letter, so it follows it on any layout; a
+ *     symbol typed at a letter's place (the French `,`) by its character;
  *     other keys by their place, with Ctrl (Cmd on a Mac) and Shift as
- *     held (core/key-bindings.js). Alt is the system's, as everywhere.
+ *     held (core/key-bindings.js's bindingFromPress). Alt is the system's,
+ *     as everywhere.
+ *   - A usual key this layout doesn't have (core/key-bindings.js's
+ *     placesFor) reads "Not here"; a click chooses another.
  *   - The standard shortcuts (`fixed`: Open, Save, Undo, Esc…) are listed
  *     but can't be changed, nor can their keys be taken; nor can a key the
  *     system keeps (CONFIG.shortcuts.reserved: Tab, copy, paste…).
@@ -24,10 +28,10 @@
 
 import { CONFIG } from "../config.js";
 import {
+  bindingFromPress,
   bindingsOf,
   findConflict,
   isReserved,
-  makeBinding,
   MAX_KEYS,
   onKey,
   sameKey,
@@ -35,7 +39,15 @@ import {
 } from "../core/key-bindings.js";
 import { matchShortcut } from "../core/shortcut-match.js";
 import { element, guarded } from "./dom.js";
-import { bindingText, fillKeys, keysOf, onKeysChange, shortcutTable } from "./key-layout.js";
+import {
+  bindingText,
+  currentPlaces,
+  fillKeys,
+  keysOf,
+  missingHere,
+  onKeysChange,
+  shortcutTable,
+} from "./key-layout.js";
 
 /**
  * @typedef {import("../core/key-bindings.js").Binding} Binding
@@ -44,22 +56,8 @@ import { bindingText, fillKeys, keysOf, onKeysChange, shortcutTable } from "./ke
  * @typedef {{ code: string, key: string, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean }} KeyPress
  */
 
-const LATIN_LETTER = /^[a-z]$/i;
 // Keys that are only modifiers: a press waits for the key that goes with them.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "OS", "CapsLock", "Fn", "NumLock"]);
-
-/**
- * What a press becomes: a letter by its letter (its US place as the code,
- * so the same key on an alphabet without Latin letters), any other key by
- * its place.
- * @param {KeyboardEvent} event
- * @returns {Binding}
- */
-export function recordedBinding(event) {
-  const held = { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
-  const code = LATIN_LETTER.test(event.key) ? `Key${event.key.toUpperCase()}` : event.code;
-  return makeBinding(code, held);
-}
 
 /**
  * @param {import("../prefs/fields.js").Field} field
@@ -119,7 +117,7 @@ export function renderShortcutEditor(field, actions) {
   // A recorded press: kept, refused, or asked about.
   /** @param {KeyedShortcut} shortcut @param {number} slot @param {KeyboardEvent} event */
   function choose(shortcut, slot, event) {
-    const binding = recordedBinding(event);
+    const binding = bindingFromPress(event);
     const text = bindingText(binding);
     if (isReserved(binding, CONFIG.shortcuts.reserved))
       return say(
@@ -129,7 +127,7 @@ export function renderShortcutEditor(field, actions) {
     if (current(shortcut).some((key, i) => i !== slot && sameKey(key, binding)))
       return say(shortcut.id, `${text} is already one of its keys.`);
     // The shortcut that has it: the same key, or the one the press would run (? on any key).
-    const ran = matchShortcut(table(), { ...pressOf(event), type: "keydown" });
+    const ran = matchShortcut(table(), { ...pressOf(event), type: "keydown" }, { places: currentPlaces() });
     const other = findConflict(table(), binding, shortcut.id) ?? (ran && ran.id !== shortcut.id ? ran : undefined);
     if (other?.fixed) return say(shortcut.id, `${text} is “${nameOf(other)}”, which can't be changed.`);
     if (other) {
@@ -201,13 +199,23 @@ export function renderShortcutEditor(field, actions) {
     const keys = current(shortcut);
     const binding = keys[slot];
     const waiting = recording?.id === shortcut.id && recording.slot === slot;
-    const label = waiting ? "Press a key…" : binding ? bindingText(binding) : slot === 0 ? "No key" : "+";
+    const missing = Boolean(binding) && missingHere(binding); // a usual key this layout doesn't have
+    const label = waiting
+      ? "Press a key…"
+      : missing
+        ? "Not here"
+        : binding
+          ? bindingText(binding)
+          : slot === 0
+            ? "No key"
+            : "+";
     const button = element("button", { type: "button", className: "shortcut-key" }, label);
     const place = element("span", { className: "shortcut-slot" }, button);
     button.dataset.id = shortcut.id;
     button.dataset.slot = String(slot);
+    if (missing) button.title = "Not on this keyboard: click to choose a key";
     button.classList.toggle("waiting", waiting);
-    button.classList.toggle("empty", !binding);
+    button.classList.toggle("empty", !binding || missing);
     button.setAttribute("aria-pressed", String(waiting));
     button.ariaLabel = waiting
       ? `${nameOf(shortcut)}: press the new key`
@@ -295,7 +303,8 @@ export function renderShortcutEditor(field, actions) {
         // What it loses: the same key, and whatever key the press ran there.
         const held = { ctrl: take.press.ctrlKey || take.press.metaKey, shift: take.press.shiftKey };
         const theirs = current(take.from).filter(
-          (key) => !sameKey(key, take.binding) && !(onKey(key, take.press) && sameModifiers(key, held)),
+          (key) =>
+            !sameKey(key, take.binding) && !(onKey(key, take.press, currentPlaces()) && sameModifiers(key, held)),
         );
         return save([
           [take.from, theirs],

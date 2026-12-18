@@ -3,14 +3,17 @@
 // press; the new key works and the old one doesn't, everywhere its label is
 // shown too; a key another shortcut has is asked about, then taken; the
 // standard keys and the system's are refused; Esc stops waiting without
-// closing the dialog; ↺ and Reset put the keys back. Opens its own file, so
-// it also runs alone.
+// closing the dialog; ↺ and Reset put the keys back. Then what a code review
+// found: a symbol at a letter's place (AZERTY ,) is kept as that symbol; a
+// held key is let go when ⌘ goes up or the window loses focus; a menu command
+// waits while the page's own file picker is up. Opens its own file, so it
+// also runs alone.
 // Part of the end-to-end run (see run.cjs); `h` is the harness.
 const fs = require("fs");
 const path = require("path");
 
 module.exports = async function (h) {
-  const { js, key, check, sleep, openFile, ensurePaused, shot, prefsFile, FIXTURES } = h;
+  const { wc, js, key, check, sleep, openFile, ensurePaused, playing, shot, prefsFile, FIXTURES } = h;
   const saved = () => JSON.parse(fs.readFileSync(prefsFile, "utf8")).shortcuts?.keys ?? {};
   const isOpen = () => js(`document.getElementById("settingsDialog").open`);
   const marks = () => js(`document.querySelectorAll("#marksList .mark-row").length`);
@@ -156,4 +159,67 @@ module.exports = async function (h) {
   key("M");
   await sleep(200);
   check("M marks again", (await marks()) === withK + 1);
+
+  // AZERTY's , is at a US M's place: recorded as ",", not as M.
+  await openTab();
+  await press("loop.toggle", 0);
+  await js(
+    `${row("loop.toggle")}.querySelector('.shortcut-key[data-slot="0"]').dispatchEvent(new KeyboardEvent("keydown", { code: "KeyM", key: ",", bubbles: true }))`,
+  );
+  await sleep(300);
+  const azerty = await shown("loop.toggle");
+  check(
+    "a symbol at a letter's place (AZERTY ,) is kept as that symbol",
+    azerty.keys[0] === "," &&
+      JSON.stringify(saved()["loop.toggle"]) ===
+        JSON.stringify([{ code: "KeyM", char: ",", ctrl: false, shift: false }]),
+    JSON.stringify({ azerty, saved: saved() }),
+  );
+  await js(`document.querySelector('#settings-shortcuts [data-key="keys"] .pref-reset').click()`);
+  await sleep(300);
+  await close();
+
+  // Z held plays; a release that never comes is made up when the window
+  // loses focus, or when ⌘ goes up (a Mac drops releases while it's down).
+  await ensurePaused();
+  wc.sendInputEvent({ type: "keyDown", keyCode: "Z" });
+  await sleep(300);
+  const heldPlays = await playing();
+  await js(`window.dispatchEvent(new Event("blur"))`);
+  await sleep(300);
+  const afterBlur = await playing();
+  wc.sendInputEvent({ type: "keyDown", keyCode: "Z" });
+  await sleep(300);
+  const heldAgain = await playing();
+  await js(`window.dispatchEvent(new KeyboardEvent("keyup", { key: "Meta", code: "MetaLeft" }))`);
+  await sleep(300);
+  const afterMeta = await playing();
+  wc.sendInputEvent({ type: "keyUp", keyCode: "Z" }); // the real release, late: nothing more
+  await sleep(100);
+  check(
+    "Z held plays; it's let go when the window loses focus, and when ⌘ goes up",
+    heldPlays && !afterBlur && heldAgain && !afterMeta && !(await playing()),
+    JSON.stringify({ heldPlays, afterBlur, heldAgain, afterMeta }),
+  );
+
+  // While the page's own file picker is up (Ctrl+O; the picker is stubbed
+  // out here), a command from the menu bar waits: on a Mac, File › Open
+  // would go over it. Once the picker is closed, it runs.
+  await js(`void (document.getElementById("file").click = () => {})`);
+  key("O", ["control"]);
+  await sleep(100);
+  wc.send("menu:command", { command: "settings" });
+  await sleep(300);
+  const whilePicking = await isOpen();
+  await js(`document.getElementById("file").dispatchEvent(new Event("cancel"))`);
+  wc.send("menu:command", { command: "settings" });
+  await sleep(300);
+  const afterCancel = await isOpen();
+  await js(`delete document.getElementById("file").click`);
+  check(
+    "a menu command waits while the file picker is up, and runs once it's closed",
+    !whilePicking && afterCancel,
+    JSON.stringify({ whilePicking, afterCancel }),
+  );
+  await close();
 };

@@ -72,6 +72,9 @@ module.exports = async function (h) {
     point: document.getElementById("addPoint").title,
     loopHint: [...document.querySelectorAll(".loop-hint kbd")].map((k) => k.textContent).join(" "),
     open: document.querySelector("#welcomeOpen kbd").textContent,
+    menus: [...document.querySelectorAll("#fileMenu .menu-keys, #beatMenu .menu-keys")].map((k) => k.textContent).join(" "),
+    ruler: document.querySelector("#ruler .ruler-start").title,
+    startHere: document.getElementById("shortcutList").textContent.includes("SSpace plays from here next time"),
   })`);
   check(
     "tooltips and hints name their keys",
@@ -79,7 +82,10 @@ module.exports = async function (h) {
       labels.help === "Keyboard shortcuts (?)" &&
       labels.point === "Mark a point where you are (M)" &&
       labels.loopHint === "[ ]" &&
-      labels.open === "Ctrl+O",
+      labels.open === "Ctrl+O" &&
+      labels.menus === "Ctrl+O Ctrl+S Ctrl+Shift+S B Shift+B" &&
+      labels.ruler === "Space plays from here (drag to move it)" &&
+      labels.startHere,
     JSON.stringify(labels),
   );
 
@@ -106,6 +112,31 @@ module.exports = async function (h) {
       finnish.legend.includes("Shift+¨Next phrase") &&
       finnish.back === "[ ]",
     JSON.stringify({ hint: finnish.hint, back: finnish.back }),
+  );
+
+  // Dvorak: the US , and . places type W and V, so Pause / resume and Stop
+  // go to the keys that type , and . there, and are named so.
+  const dvorak = await js(`(async () => {
+    Object.defineProperty(navigator, "keyboard", {
+      configurable: true,
+      value: { getLayoutMap: async () => new Map([["Comma", "w"], ["Period", "v"], ["KeyW", ","], ["KeyE", "."]]) },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const legend = document.getElementById("shortcutList").textContent;
+    const stop = document.getElementById("stop").title;
+    delete navigator.keyboard;
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return { legend, stop };
+  })()`);
+  check(
+    "Dvorak: Pause and Stop named as the keys that type , and .",
+    dvorak.legend.includes(",Pause / resume here") &&
+      dvorak.legend.includes(".Stop") &&
+      !dvorak.legend.includes("WPause") &&
+      dvorak.stop === "Stop (.)",
+    JSON.stringify({ stop: dvorak.stop }),
   );
 
   // The shortcuts are listed by group, in a dialog that starts closed

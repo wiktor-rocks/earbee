@@ -21,7 +21,7 @@
 // own, whatever else is open, as on a Mac a text field's undo always comes
 // from the menu bar.
 import { openShortcuts } from "./layout.js";
-import { isLoading } from "./open-file.js";
+import { isChoosingFile, isLoading } from "./open-file.js";
 import { openDownloadDialog } from "./download.js";
 import { openChosen, openRecent, saveProject, saveProjectAs } from "./project/index.js";
 import { reportBug } from "./report-bug.js";
@@ -49,7 +49,9 @@ const COMMANDS = {
 
 let running = false; // a command hasn't finished yet
 
-const busy = () => running || isLoading() || document.querySelector("dialog[open]") !== null;
+// Busy: a command still running, a file loading, a dialog open, or the
+// page's own file picker up (a second Open would go over it).
+const busy = () => running || isLoading() || isChoosingFile() || document.querySelector("dialog[open]") !== null;
 
 // (A side menu closes with its menu: each is checked again before it's closed.)
 const closeMenus = () => {

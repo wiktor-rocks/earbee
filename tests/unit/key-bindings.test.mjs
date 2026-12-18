@@ -4,17 +4,21 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  bindingFromPress,
   bindingsOf,
   cleanCustomKeys,
   comboText,
   fillKeyTemplate,
   findConflict,
+  isMissing,
   isReserved,
   keyLabel,
   keysOf,
   letterOf,
   makeBinding,
   modifierLabels,
+  onKey,
+  placesFor,
   sameKey,
   withCustomKeys,
 } from "../../src/core/key-bindings.js";
@@ -25,6 +29,22 @@ const layoutOf = (keys) => new Map(Object.entries(keys));
 
 const FINNISH = layoutOf({ BracketLeft: "å", BracketRight: "¨", Semicolon: "ö", Minus: "+", KeyM: "m" });
 const GERMAN = layoutOf({ Minus: "ß", Equal: "´", KeyZ: "y", KeyY: "z", IntlBackslash: "<" });
+// Where the symbols are: on Dvorak the US , . ; places type letters; on
+// AZERTY the US ; place types M, and the US , place types ;.
+const DVORAK = layoutOf({
+  KeyQ: "'",
+  KeyW: ",",
+  KeyE: ".",
+  KeyZ: ";",
+  Comma: "w",
+  Period: "v",
+  Semicolon: "s",
+  BracketLeft: "/",
+  BracketRight: "=",
+  Slash: "z",
+});
+const AZERTY = layoutOf({ KeyM: ",", Comma: ";", Period: ":", Semicolon: "m", KeyQ: "a", KeyA: "q" });
+const US_LAYOUT = layoutOf({ Comma: ",", Period: ".", Semicolon: ";", BracketLeft: "[", KeyM: "m" });
 
 describe("bindings", () => {
   test("a letter's code is that letter", () => {
@@ -180,5 +200,80 @@ describe("the user's own keys", () => {
     });
     assert.equal(cleanCustomKeys(null), undefined);
     assert.equal(cleanCustomKeys([]), undefined);
+  });
+});
+
+describe("place keys whose place types a letter on the layout", () => {
+  const TABLE = [
+    { id: "play.toggle", codes: ["Comma"] },
+    { id: "play.stop", codes: ["Period"] },
+    { id: "play.hold", codes: ["KeyZ", "Semicolon"] },
+    { id: "loop.start", codes: ["BracketLeft"] },
+    { id: "help", codes: ["Slash"], shift: true, char: "?" },
+  ];
+  const comma = makeBinding("Comma");
+  const semicolon = makeBinding("Semicolon");
+
+  test("Dvorak: each moves to the key that types its symbol", () => {
+    assert.deepEqual([...placesFor(TABLE, DVORAK)].sort(), [
+      ["Comma", "KeyW"],
+      ["Period", "KeyE"],
+      ["Semicolon", "KeyZ"],
+    ]);
+  });
+
+  test("AZERTY: ; would go where , is, which Pause / resume has: none", () => {
+    assert.deepEqual([...placesFor(TABLE, AZERTY)], [["Semicolon", null]]);
+  });
+
+  test("a US-like, Finnish or missing layout: nothing moves", () => {
+    assert.equal(placesFor(TABLE, US_LAYOUT).size, 0);
+    assert.equal(placesFor(TABLE, FINNISH).size, 0);
+    assert.equal(placesFor(TABLE, undefined).size, 0);
+  });
+
+  test("a moved key is matched and named where it went; a missing one, never", () => {
+    const dvorak = placesFor(TABLE, DVORAK);
+    assert.ok(onKey(comma, { code: "KeyW", key: "," }, dvorak));
+    assert.ok(!onKey(comma, { code: "Comma", key: "w" }, dvorak));
+    assert.equal(keyLabel(comma, DVORAK, dvorak), ",");
+    assert.equal(comboText(makeBinding("Comma", { shift: true }), DVORAK, { places: dvorak }), "Shift+,");
+    const azerty = placesFor(TABLE, AZERTY);
+    assert.ok(isMissing(semicolon, azerty));
+    assert.ok(!isMissing(comma, azerty));
+    assert.ok(!onKey(semicolon, { code: "Semicolon", key: "m" }, azerty));
+    assert.ok(!onKey(semicolon, { code: "Comma", key: ";" }, azerty));
+    assert.equal(keyLabel(semicolon, AZERTY, azerty), ";");
+  });
+});
+
+describe("a press, recorded as the user's own key", () => {
+  const press = (code, key, { ctrl = false, shift = false } = {}) => ({
+    code,
+    key,
+    ctrlKey: ctrl,
+    metaKey: false,
+    shiftKey: shift,
+  });
+
+  test("a Latin letter: that letter, wherever it is", () => {
+    assert.deepEqual(bindingFromPress(press("KeyY", "z")), makeBinding("KeyZ"));
+    assert.deepEqual(bindingFromPress(press("KeyK", "K", { shift: true })), makeBinding("KeyK", { shift: true }));
+  });
+
+  test("a symbol at a letter's place (AZERTY ,): by its character, not that letter", () => {
+    const binding = bindingFromPress(press("KeyM", ","));
+    assert.deepEqual(binding, { code: "KeyM", char: ",", ctrl: false, shift: false });
+    assert.equal(binding.letter, undefined);
+    assert.equal(keyLabel(binding), ",");
+  });
+
+  test("another alphabet at a letter's place: that place's letter", () => {
+    assert.deepEqual(bindingFromPress(press("KeyM", "ь")), makeBinding("KeyM"));
+  });
+
+  test("any other key: its place", () => {
+    assert.deepEqual(bindingFromPress(press("BracketLeft", "å")), makeBinding("BracketLeft"));
+    assert.deepEqual(bindingFromPress(press("F5", "F5", { ctrl: true })), makeBinding("F5", { ctrl: true }));
   });
 });

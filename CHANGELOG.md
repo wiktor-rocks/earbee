@@ -43,6 +43,29 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: Fixes from a code review: keys written by hand, symbols on letter keys, "?" first, held keys let go, a Mac's Open
+
+- **What:** eight fixes to today's shortcuts on other layouts and custom shortcuts (GitHub #6), and one to the Mac's menu bar (none released yet):
+  - **The in-page File menu and the beats menu name their keys as the rest do:** your own keys, and as your keyboard prints them. They still said Ctrl+O, Ctrl+S, Ctrl+Shift+S, B and Shift+B.
+  - **"Space" isn't written as a word any more:** the shortcuts list's "plays from here next time", the start point's tooltip on the ruler, and the help for sharp jumps in Settings › Advanced name the key Replay has.
+  - **A symbol key whose place types a letter on your layout goes to the key that types that symbol.** On Dvorak, Pause / resume (,) and Stop (.) were on the keys that type W and V (and named so); now they're on the keys that type , and . there. When that key is another shortcut's (AZERTY's ; is where a US , is, which is Pause / resume), the shortcut has no key on this layout: the shortcuts list leaves it out (— when none is left), and Settings › Shortcuts shows "Not here" on its button, to choose another.
+  - **A symbol at a letter's place is recorded as that symbol.** Pressing AZERTY's , (where a US M is) in Settings › Shortcuts gave the shortcut the letter M.
+  - **"?" opens the shortcuts on any layout.** On Dvorak, Shift and the key in the US [ place types ?, but ran Previous phrase.
+  - **A held key is let go when its release won't come:** when ⌘ goes up (a Mac reports no release for a key let go while ⌘ is down) and when the window loses focus. Holding Z in the video window and switching to another app left the track playing; the main window already let go of it.
+  - **On a Mac, the menu bar waits while the page's own file picker is up.** File › Open, or any menu command, could run over it: a second picker, or the project opened behind the first. (From the Mac menu-bar fixes earlier today, not from #6.)
+- **Why:** `/code-review` of the two #6 commits found all eight; each was confirmed by reading the code. The owner's calls: a moved symbol goes to the key that types it, or has none; "?" wins over a shortcut on the same key by place; held keys are let go when ⌘ goes up; the Mac fix now, though it can't be checked here.
+- **How:**
+  - Hand-written key names: `data-key-text` on the menus' spans in `index.html`; `{key:play.replay}` in the descriptions and the help; the timeline sets the start point's `data-key-title`, which `watchKeys` fills (the timeline is built before it starts).
+  - Moved symbols: `placesFor(table, layout)` in `src/core/key-bindings.js` (pure) gives, for each place key whose place types a Latin letter on this layout, the code where the layout prints its US symbol, or `null` when a place key already sits there. `onKey`, `keyLabel` and `comboText` take it; `isMissing` says a key has none. `src/ui/key-layout.js` works it out again with the table and the layout (`currentPlaces`, `missingHere`); matching, the list and the editor pass it. Nothing stored changes.
+  - Recording: `bindingFromPress` (core, unit-tested) replaces the editor's own. A press at a letter's place that types one character, not another alphabet's letter, is kept as a `char` binding; `makeBinding` gives such a binding no letter.
+  - "?": `matchShortcut` tries the shortcuts with a matching `char` binding first.
+  - Held keys: `bindShortcuts` lets each held key go (its `up`, with a made-up release) on a ⌘ release and on the window's `blur`.
+  - The picker: `chooseFile` and `isChoosingFile` in `src/features/open-file.js`, used by the welcome button, File › Open… and Ctrl+O. Choosing ends on the input's `change` or `cancel`, or any press in the page (none reaches it while a picker is up, so a picker that never opened can't leave it stuck). `busy()` in `src/features/app-menu.js` checks it.
+- **Where:** `src/core/key-bindings.js`, `src/core/shortcut-match.js`, `src/ui/key-layout.js`, `src/ui/shortcuts.js`, `src/ui/shortcut-editor.js`, `src/timeline.js`, `src/features/open-file.js`, `src/features/file-menu.js`, `src/features/app-menu.js`, `src/app.js` (`play.start-here`, `file.open`), `src/prefs/index.js` (sharp jumps), `index.html` (the menus); `tests/unit/key-bindings.test.mjs`, `tests/unit/shortcut-match.test.mjs`, `tests/e2e/01-static-ui.cjs`, `tests/e2e/26-custom-shortcuts.cjs`.
+- **Verified by:** `npm run check`; the full `npm test`: 670 unit (2 skipped; new: where place keys go on Dvorak, AZERTY, US and Finnish maps, matched and named there, and missing; a press recorded as a letter, a symbol or a place; Dvorak ? and , and ;, with their releases; AZERTY M), 935 e2e (new in 01: the menus' keys, the ruler's tooltip, "Space plays from here next time", Dvorak's , and .; in 26: AZERTY's , recorded as ",", Z let go on blur and on a ⌘ release, a menu command waiting while the picker is up), 48 smoke. **Not verified:** a real AZERTY or Dvorak keyboard (the tests use made-up layout maps and key events), a Mac (⌘ released while Z is held; File › Open while the picker is up), the video window losing focus while Z is held, by hand in `npm start`. Not handled: on Dvorak, the list still names Previous phrase Shift+/ (the layout map gives no shifted characters, so it can't tell that it types ?).
+
+---
+
 ## 2026-12-18: Custom shortcuts: your own keys, in Settings › Shortcuts
 
 - **What:** the second half of GitHub #6. A new Settings tab, **Shortcuts**, lists every shortcut in its group, with its keys as buttons:

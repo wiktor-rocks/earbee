@@ -837,17 +837,17 @@
       <button id="openButton" class="menu-item" type="button" role="menuitem">
         <svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>
         <span class="menu-label">Open…</span>
-        <span class="menu-keys">Ctrl+O</span>
+        <span class="menu-keys" data-key-text="{key:file.open}">Ctrl+O</span>
       </button>
       <button id="saveButton" class="menu-item" type="button" role="menuitem" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-save" /></svg>
         <span class="menu-label">Save</span>
-        <span class="menu-keys">Ctrl+S</span>
+        <span class="menu-keys" data-key-text="{key:file.save}">Ctrl+S</span>
       </button>
       <button id="saveAsButton" class="menu-item" type="button" role="menuitem" hidden>
         <svg class="icon" aria-hidden="true"></svg>
         <span class="menu-label">Save as…</span>
-        <span class="menu-keys">Ctrl+Shift+S</span>
+        <span class="menu-keys" data-key-text="{key:file.save-as}">Ctrl+Shift+S</span>
       </button>
       <hr />
       <button id="downloadButton" class="menu-item" type="button" role="menuitem" hidden>
@@ -880,11 +880,11 @@
     <div id="beatMenu" class="menu beat-menu" role="menu" aria-label="Beats" popover>
       <button class="menu-item" type="button" role="menuitemcheckbox" data-shown>
         <span class="menu-label">Show the beat lines</span>
-        <span class="menu-keys">B</span>
+        <span class="menu-keys" data-key-text="{key:beats.find}">B</span>
       </button>
       <button class="menu-item" type="button" role="menuitemcheckbox" data-click>
         <span class="menu-label">Click on each beat</span>
-        <span class="menu-keys">Shift+B</span>
+        <span class="menu-keys" data-key-text="{key:beats.click}">Shift+B</span>
       </button>
       <hr />
       <button class="menu-item" type="button" role="menuitemcheckbox" data-bars>

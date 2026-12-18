@@ -5,6 +5,7 @@
 // before it runs.
 import { dom, onClick } from "../ui/dom.js";
 import { bindMenu } from "../ui/menu.js";
+import { chooseFile } from "./open-file.js";
 
 export const isFileMenuOpen = () => dom.fileMenu.matches(":popover-open");
 
@@ -16,5 +17,5 @@ export function bindFileMenu() {
     itemSelector: ".menu-item",
     closeOnPick: true,
   });
-  onClick(dom.openButton, () => dom.fileInput.click());
+  onClick(dom.openButton, chooseFile);
 }

@@ -10,6 +10,7 @@
  * (audio/decoder.js), with progress; a track that wouldn't fit in the
  * available memory is refused before decoding (see checkMemory). For video files the picture is prepared in
  * parallel; a picture that can't be shown is a notice, not an error.
+ * While its file picker is up, a menu bar command waits (isChoosingFile).
  * ===================================================================== */
 
 import { DecodeFailure, decodeFile } from "../audio/decoder.js";
@@ -265,14 +266,37 @@ export function bindLoadCancel() {
   onClick(dom.overlayCancel, cancelLoading);
 }
 
+/* ---------- The file picker ---------- */
+
+// Whether the page's own file picker (the hidden file input) is up. A
+// Mac's menu bar can still be used then, and its File › Open would open a
+// second picker over it: features/app-menu.js waits meanwhile. It's up
+// from chooseFile until a file is chosen or the picker is cancelled. Any
+// press in the page ends it too: none reaches the page while a picker is
+// up, so one that never opened can't leave it stuck.
+let choosing = false;
+
+export const isChoosingFile = () => choosing;
+
+/** Opens the file picker: the welcome screen's button, File › Open…, Ctrl+O. */
+export function chooseFile() {
+  choosing = true;
+  dom.fileInput.click();
+}
+
 // The Open buttons and dropping a file call `open` with the File (a song,
 // a video or a project: features/project decides).
 /** @param {(file: File | undefined) => unknown} open */
 export function bindFileInput(open) {
   // The welcome screen's button opens the same (hidden) file input.
-  dom.welcomeOpen.addEventListener("click", () => dom.fileInput.click());
+  dom.welcomeOpen.addEventListener("click", chooseFile);
+  const done = () => (choosing = false);
+  dom.fileInput.addEventListener("cancel", done);
+  window.addEventListener("pointerdown", done, { capture: true });
+  window.addEventListener("keydown", done, { capture: true });
 
   dom.fileInput.addEventListener("change", () => {
+    done();
     const file = dom.fileInput.files?.[0];
     // Clear it so choosing the same file again still fires "change".
     dom.fileInput.value = "";

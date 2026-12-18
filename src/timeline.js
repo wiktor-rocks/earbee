@@ -194,14 +194,17 @@ export function createTimeline({
 
   /* ---------- The start and stop points ---------- */
 
+  // A title naming a key is a template (ui/key-layout.js, which this
+  // layer can't import): its watchKeys fills data-key-title in, as it
+  // does index.html's, since the timeline is built before it starts.
   /** @param {"start" | "stop"} kind */
   function pointElements(kind, title) {
     const handle = element(`ruler-${kind}`, rulerTrack);
     handle.dataset.handle = kind;
-    handle.title = title;
+    handle.dataset.keyTitle = title;
     return { handle, guide: element(`guide-${kind}`, guidesTrack), tick: element(`minimap-${kind}`, minimapLayer) };
   }
-  const startElements = pointElements("start", "Space plays from here (drag to move it)");
+  const startElements = pointElements("start", "{key:play.replay} plays from here (drag to move it)");
   const stopElements = pointElements("stop", "Playback last stopped here (click to go there)");
 
   function placePoint(elements, time) {

@@ -3,6 +3,7 @@
 // "?" by its character, and the keys a Mac's menu bar takes.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { placesFor } from "../../src/core/key-bindings.js";
 import { matchShortcut } from "../../src/core/shortcut-match.js";
 
 const up = () => {};
@@ -16,8 +17,9 @@ const HOLD = { name: "hold", codes: ["KeyZ", "Semicolon"], up };
 const STEP = { name: "step", codes: ["Comma"] };
 const MARK = { name: "mark", codes: ["KeyM"] };
 const LOOP_START = { name: "loop-start", codes: ["BracketLeft"] };
+const PREVIOUS_PHRASE = { name: "previous-phrase", codes: ["BracketLeft"], shift: true };
 const HELP = { name: "help", codes: ["Slash"], shift: true, char: "?" };
-const TABLE = [OPEN, SAVE, UNDO, REDO, REDO_Y, HOLD, STEP, MARK, LOOP_START, HELP];
+const TABLE = [OPEN, SAVE, UNDO, REDO, REDO_Y, HOLD, STEP, MARK, LOOP_START, PREVIOUS_PHRASE, HELP];
 
 /** A key event: `code` is the key's place, `key` what it types. */
 function press(code, key, { ctrl = false, shift = false, alt = false, meta = false, type = "keydown" } = {}) {
@@ -142,5 +144,49 @@ describe("? by its character", () => {
   test("not the key in its US place when that types something else", () => {
     assert.equal(find(press("Slash", "_", { shift: true })), undefined); // German: Shift+-
     assert.equal(find(press("Slash", "?", { shift: true, ctrl: true })), undefined);
+  });
+});
+
+describe("Dvorak and AZERTY: place keys whose place types a letter", () => {
+  // Dvorak: the US , place types W, and , is the key in US W's place; the
+  // US ; place types S, and ; is in US Z's.
+  const dvorak = placesFor(
+    TABLE,
+    new Map([
+      ["KeyW", ","],
+      ["KeyZ", ";"],
+      ["Comma", "w"],
+      ["Semicolon", "s"],
+      ["BracketLeft", "/"],
+    ]),
+  );
+  // AZERTY: the US ; place types M, and its ; is in US ,'s place, which Pause has.
+  const azerty = placesFor(
+    TABLE,
+    new Map([
+      ["Semicolon", "m"],
+      ["Comma", ";"],
+      ["KeyM", ","],
+    ]),
+  );
+
+  test("Dvorak: , is where the layout has it", () => {
+    assert.equal(find(press("KeyW", ","), { places: dvorak }), "step");
+    assert.equal(find(press("Comma", "w"), { places: dvorak }), undefined);
+  });
+
+  test("Dvorak: the ; of Play while held too, and its release", () => {
+    assert.equal(find(press("KeyZ", ";"), { places: dvorak }), "hold");
+    assert.equal(find(press("KeyZ", ";", { type: "keyup" }), { places: dvorak }), "hold");
+  });
+
+  test("AZERTY: M marks, and the ; key stays Pause", () => {
+    assert.equal(find(press("Semicolon", "m"), { places: azerty }), "mark");
+    assert.equal(find(press("Comma", ";"), { places: azerty }), "step");
+  });
+
+  test("Dvorak: ? (Shift and the US [ place) opens the shortcuts, not Previous phrase", () => {
+    assert.equal(find(press("BracketLeft", "?", { shift: true }), { places: dvorak }), "help");
+    assert.equal(find(press("BracketLeft", "{", { shift: true })), "previous-phrase"); // US: Shift+[
   });
 });
