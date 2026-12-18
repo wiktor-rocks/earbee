@@ -33,11 +33,14 @@
  * Shortcuts only fire when a track is loaded (unless `anytime`) and
  * nothing (a load, a dialog) blocks them. Their keys are named, in the
  * dialog and everywhere else, in the user's own layout (ui/key-layout.js).
+ * In a text field, only Ctrl (⌘) shortcuts work, and the keys that move or
+ * delete in the text stay the field's (CONFIG.shortcuts.textKeys).
  * A key held for a shortcut with `up` is let go, as its release would,
  * when ⌘ goes up (a Mac drops releases meanwhile) or the window loses
  * focus (see bindShortcuts).
  * ===================================================================== */
 
+import { CONFIG } from "../config.js";
 import { hasAudio } from "../context.js";
 import { keyLabel, modifierLabels } from "../core/key-bindings.js";
 import { matchShortcut } from "../core/shortcut-match.js";
@@ -120,8 +123,12 @@ function handleShortcutKey(isBlocked, event, clickedElement, held) {
   const shortcut = started ?? matchShortcut(table, event, { menuBar, places: currentPlaces() });
   // In a text field only Ctrl shortcuts work: by the press, since the
   // user's own keys may differ from the table's (Settings › Shortcuts).
+  // The keys that move or delete in the text stay the field's, Ctrl+← too
+  // (CONFIG.shortcuts.textKeys); a release still goes to its press.
   const withCtrl = event.ctrlKey || event.metaKey;
-  if (!shortcut || (isTextField(event.target) && !(withCtrl && shortcut.inTextFields !== false))) return;
+  const fieldKeeps = !started && CONFIG.shortcuts.textKeys.includes(event.key);
+  if (!shortcut || (isTextField(event.target) && (fieldKeeps || !(withCtrl && shortcut.inTextFields !== false))))
+    return;
 
   // Also stops e.g. Space from clicking a focused button.
   event.preventDefault();

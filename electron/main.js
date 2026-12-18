@@ -87,6 +87,7 @@ const { allowVideoWindow, handleVideoWindows, videoWindowOwner } = require("./wi
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
 const { handleUpdates, updateMode } = require("./updates"); // Updates (src/features/updates.js)
 const { limitPermissions, trustedIpc } = require("./page-guard");
+const { fileUrl } = require("./paths");
 const { handleAppMenu } = require("./app-menu");
 
 const ROOT = path.join(__dirname, ".."); // the app's files: index.html, src/, assets/
@@ -314,7 +315,7 @@ function createWindow() {
     onDiscard: (contents) => sessions?.discard(contents.id),
   });
   handleRendererCrash(win, dialog);
-  win.loadFile(path.join(ROOT, "index.html"));
+  win.loadURL(fileUrl(path.join(ROOT, "index.html"))); // not loadFile: see fileUrl
   return win;
 }
 

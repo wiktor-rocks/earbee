@@ -43,6 +43,22 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: Fixes from a code review: a folder with %, text fields keep their keys, the video window let go
+
+- **What:** three fixes (none released yet):
+  - **EarBee works from a folder with a % in its name again** ("100% done", or a Windows user name with a %). Since the page guard (2026-12-07), the main process refused every message from the page there: the splash stayed, no settings, no files, nothing saved. A folder named like "a%20b" didn't even load the page, as in every version before.
+  - **In a text field, the keys that move or delete in the text stay the field's,** with Ctrl or ⌘ too. A custom shortcut on Ctrl+← (Settings › Shortcuts) stepped back while a mark was being renamed, instead of moving a word back; one on Ctrl+Backspace could have deleted the mark. Everywhere else such a shortcut still works.
+  - **A closed video window is let go.** Each time it closed, its page (with its canvas) stayed in memory for the rest of the session, and its key labels were still searched whenever the keys or the layout changed.
+- **Why:** a second `/code-review`, after the fixes above; all three confirmed. The first comes from the page guard (`433321c`), not from GitHub #6. The owner's call: the editing keys are left to the text field, rather than refused as shortcuts.
+- **How:**
+  - The folder: `loadFile` puts a `%` of the path into the URL as it is, so the URL doesn't decode back to the file, and `fromPage` refused it (or, for "a%20b", Chromium looked for "a b"). The page, the splash and the tests' window now load by `fileUrl` (`pathToFileURL`, new in `electron/paths.js`), whose URL names the file exactly.
+  - The text keys: `CONFIG.shortcuts.textKeys` (arrows, Home, End, Page Up/Down, Backspace, Delete, by `event.key`, so the number pad's too). `handleShortcutKey` leaves them to a text field; a release still goes to its press.
+  - The video window: `watchKeys` drops a window's page on its `pagehide`; `refresh()` also drops one with no window (a closed window's document has none, so the old `defaultView?.closed` was never true). `watchedDocuments()`, for the tests.
+- **Where:** `electron/paths.js` (`fileUrl`), `electron/main.js`, `electron/windows.js` (the splash), `electron/page-guard.js` (comment), `src/config.js` (`shortcuts.textKeys`), `src/ui/shortcuts.js`, `src/ui/key-layout.js`; `tests/e2e/harness.cjs`, `tests/unit/page-guard.test.mjs`, `tests/e2e/18-video-window.cjs`, `tests/e2e/26-custom-shortcuts.cjs`.
+- **Verified by:** `npm run check`; the full `npm test`: 674 unit (2 skipped; new: the page's URL accepted in "100% done", "x%zz y", "a%20b" and "zażółć", and already as Chromium writes it), 937 e2e (new in 26: Ctrl+← as Step back steps back, but in a text field moves a word back; in 18: the open window's page is kept, a closed one's let go), 48 smoke. The smoke test was also run on a copy of the app in a folder named "100% done": it failed before the fix (the splash never closed, no theme, no recent files) and passed after (48). **Not verified:** Windows (a user name with a %, the per-user install), a Mac (⌘← in a text field), by hand in `npm start`.
+
+---
+
 ## 2026-12-18: Fixes from a code review: keys written by hand, symbols on letter keys, "?" first, held keys let go, a Mac's Open
 
 - **What:** eight fixes to today's shortcuts on other layouts and custom shortcuts (GitHub #6), and one to the Mac's menu bar (none released yet):

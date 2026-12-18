@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
 
 const { fromPage, limitPermissions, trustedIpc } = createRequire(import.meta.url)("../../electron/page-guard.js");
+const { fileUrl } = createRequire(import.meta.url)("../../electron/paths.js");
 
 const PAGE = path.resolve("/app/index.html");
 const pageUrl = pathToFileURL(PAGE).href;
@@ -45,6 +46,21 @@ describe("fromPage", () => {
     assert.equal(fromPage(eventFrom(null), PAGE), false, "a frame that has gone");
     assert.equal(fromPage({}, PAGE), false);
   });
+});
+
+describe("the page, wherever the app is", () => {
+  // The URL main.js loads the page by (paths.js's fileUrl) is the page's,
+  // in any folder: a % that starts no escape, one that does, a space, Polish.
+  // (loadFile left the % as it was: "100%%20done", which doesn't decode.)
+  for (const folder of ["/home/u/100% done", "/home/u/x%zz y", "/home/u/a%20b", "/home/u/zażółć"]) {
+    const page = path.resolve(folder, "index.html");
+    test(folder, () => {
+      const url = fileUrl(page);
+      assert.equal(new URL(url).href, url, "already as Chromium writes it");
+      assert.equal(fromPage(eventFrom(url), page), true);
+      assert.equal(fromPage(eventFrom(fileUrl(path.resolve("/home/u/elsewhere/index.html"))), page), false);
+    });
+  }
 });
 
 describe("trustedIpc", () => {

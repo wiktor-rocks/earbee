@@ -19,6 +19,7 @@ const VISIBLE = process.env.TB_VISIBLE === "1";
 // As main.js: the handlers hear only the app's page, and the page gets no
 // permission but the clipboard (electron/page-guard.js).
 const pageGuard = require(path.join(PROJECT, "electron", "page-guard.js"));
+const { fileUrl } = require(path.join(PROJECT, "electron", "paths.js"));
 const ipcMain = pageGuard.trustedIpc(anyonesIpc, path.join(PROJECT, "index.html"));
 
 const results = { pass: 0, fail: 0 };
@@ -337,7 +338,7 @@ async function createHarness() {
     if (e.message.includes("Electron Security Warning")) securityWarnings.push(e.message.split("\n")[0]);
     else if (e.level === "error" || e.level === "warning") console.log("  [page]", e.message);
   });
-  await win.loadFile(path.join(PROJECT, "index.html"));
+  await win.loadURL(fileUrl(path.join(PROJECT, "index.html"))); // as main.js does (electron/paths.js)
   const wc = win.webContents;
   const js = (code) => wc.executeJavaScript(code);
   const dbg = wc.debugger;

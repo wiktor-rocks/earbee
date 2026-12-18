@@ -31,6 +31,7 @@
  *   currentPlaces()          where place keys went on this layout
  *   missingHere(binding)     whether a key has no place on this layout
  *   onKeysChange(listener)   called when any label may have changed
+ *   watchedDocuments()       how many pages are kept filled (for the tests)
  *
  * In index.html a label is written as a template in data-key-title or
  * data-key-text, filled in by watchKeys. In a template, "({key:<id>})"
@@ -115,7 +116,9 @@ export function onKeysChange(listener) {
 function refresh() {
   places = placesFor(table, layout);
   for (const doc of documents) {
-    if (doc.defaultView?.closed) {
+    // A closed window's document has no window at all (watchKeys drops it
+    // first, on pagehide).
+    if (!doc.defaultView || doc.defaultView.closed) {
       documents.delete(doc);
       continue;
     }
@@ -182,9 +185,14 @@ function checkKey(event) {
  */
 export function watchKeys(win = window) {
   documents.add(win.document);
+  // Closed (the video window brought back): its page, with its canvas, is let go.
+  win.addEventListener("pagehide", () => documents.delete(win.document));
   win.addEventListener("focus", readLayout);
   win.addEventListener("keydown", checkKey, { capture: true });
   for (const element of win.document.querySelectorAll("[data-key-title], [data-key-text]"))
     fillElement(/** @type {HTMLElement} */ (element));
   readLayout();
 }
+
+/** How many pages watchKeys keeps filled (for the tests: a closed window's isn't one). */
+export const watchedDocuments = () => documents.size;

@@ -283,6 +283,10 @@ module.exports = async function (h) {
   await sleep(800);
   check("the next video opens in the video window again (remembered)", videoWin() !== null);
   check("…still on top", videoWin()?.isAlwaysOnTop() === true);
+  // The pages whose key labels are kept current (ui/key-layout.js): this
+  // one and the open window's, none of those closed before.
+  const watched = () => js(`import("./src/ui/key-layout.js").then((m) => m.watchedDocuments())`);
+  const watchedWhileOpen = await watched();
 
   videoWin().close();
   await sleep(800);
@@ -294,6 +298,12 @@ module.exports = async function (h) {
   );
   frame = await frameIn(h.wc);
   check("…drawn in the main window again", frame !== null, String(frame));
+  const watchedAfter = await watched();
+  check(
+    "a closed video window's page is let go (its key labels aren't kept)",
+    watchedWhileOpen === 2 && watchedAfter === 1,
+    JSON.stringify({ watchedWhileOpen, watchedAfter }),
+  );
 
   await openFile(VIDEO);
   await sleep(800);

@@ -6,6 +6,7 @@
 const { app, BrowserWindow, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const { fileUrl } = require("./paths");
 
 const stateFile = (name) => path.join(app.getPath("userData"), `${name}.json`);
 
@@ -118,9 +119,10 @@ function showAfterSplash(win, { around, colors, icon, maximized = false }) {
   splash.removeMenu();
   splash.webContents.on("will-navigate", (event) => event.preventDefault());
   splash.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  splash.loadFile(path.join(__dirname, "splash.html"), {
-    query: { bg: colors.bg, text: colors.text, accent: colors.accent },
-  });
+  // Not loadFile: see fileUrl. The theme's colours go in the query.
+  const splashUrl = new URL(fileUrl(path.join(__dirname, "splash.html")));
+  for (const name of ["bg", "text", "accent"]) splashUrl.searchParams.set(name, colors[name]);
+  splash.loadURL(splashUrl.href);
 
   let shownAt = null; // when the splash appeared; null while it hasn't
   let revealed = false;

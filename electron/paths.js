@@ -3,8 +3,10 @@
 // one file. Used where a path from one place (the last session, the list of
 // unsaved downloads) is matched against one from another (a project opened,
 // a project saved). Symlinked folders and Windows junctions aren't resolved:
-// a path through one counts as another file.
+// a path through one counts as another file. And the URL a window loads one
+// of the app's own files by (fileUrl).
 const path = require("path");
+const { pathToFileURL } = require("url");
 
 /**
  * The form of `file` two paths to the same file share, on `platform`.
@@ -26,4 +28,14 @@ function pathKey(file, platform = process.platform) {
  */
 const samePath = (a, b, platform = process.platform) => pathKey(a, platform) === pathKey(b, platform);
 
-module.exports = { pathKey, samePath };
+/**
+ * The file: URL of `file`, for a window to load it by. Not loadFile: it puts
+ * a `%` in the path into the URL as it is, so in a folder such as
+ * "100% done" the URL doesn't decode back to the file, and the page guard
+ * (page-guard.js) refuses the page; a folder named "a%20b" isn't even
+ * found. This one encodes it, as every other character that needs it.
+ * @param {string} file
+ */
+const fileUrl = (file) => pathToFileURL(file).href;
+
+module.exports = { fileUrl, pathKey, samePath };

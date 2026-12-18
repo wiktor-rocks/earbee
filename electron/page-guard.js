@@ -6,7 +6,9 @@
 // checks who sent the message: the top frame of a window showing the app's
 // index.html. Anything else (a frame of some other page, if one ever got
 // in; a frame already gone) is refused: an invoke() rejects, a send() is
-// dropped, and a sendSync() gets null rather than waiting.
+// dropped, and a sendSync() gets null rather than waiting. The page is
+// loaded by paths.js's fileUrl, so its URL decodes back to index.html
+// wherever the app is (a folder with a % in its name too).
 //
 // The page never loads anything but index.html (main.js: no navigating, and
 // the only window it may open is the video window, which runs no script of

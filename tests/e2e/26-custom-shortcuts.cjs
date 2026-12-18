@@ -6,14 +6,14 @@
 // closing the dialog; ↺ and Reset put the keys back. Then what a code review
 // found: a symbol at a letter's place (AZERTY ,) is kept as that symbol; a
 // held key is let go when ⌘ goes up or the window loses focus; a menu command
-// waits while the page's own file picker is up. Opens its own file, so it
-// also runs alone.
+// waits while the page's own file picker is up; a key that moves in a text
+// (Ctrl+←) stays the text field's. Opens its own file, so it also runs alone.
 // Part of the end-to-end run (see run.cjs); `h` is the harness.
 const fs = require("fs");
 const path = require("path");
 
 module.exports = async function (h) {
-  const { wc, js, key, check, sleep, openFile, ensurePaused, playing, shot, prefsFile, FIXTURES } = h;
+  const { wc, js, key, check, sleep, openFile, ensurePaused, playing, pos, shot, prefsFile, FIXTURES } = h;
   const saved = () => JSON.parse(fs.readFileSync(prefsFile, "utf8")).shortcuts?.keys ?? {};
   const isOpen = () => js(`document.getElementById("settingsDialog").open`);
   const marks = () => js(`document.querySelectorAll("#marksList .mark-row").length`);
@@ -222,4 +222,38 @@ module.exports = async function (h) {
     JSON.stringify({ whilePicking, afterCancel }),
   );
   await close();
+
+  // Ctrl+← as Step back: it steps back, but in a text field it's still
+  // the field's (a word back), as are the other keys that move or delete
+  // in a text.
+  await openTab();
+  await press("step.back", 0);
+  key("Left", ["control"]);
+  await sleep(300);
+  const ctrlLeft = (await shown("step.back")).keys[0];
+  await close();
+  await js(`import("./src/context.js").then(({ player }) => player.transport.seek(2))`);
+  await sleep(200);
+  await js(`(() => {
+    const field = Object.assign(document.createElement("input"), { id: "textKeysField", value: "one two three" });
+    document.body.append(field);
+    field.focus();
+    field.setSelectionRange(13, 13);
+  })()`);
+  key("Left", ["control"]);
+  await sleep(200);
+  const inField = { caret: await js(`textKeysField.selectionStart`), at: await pos() };
+  await js(`textKeysField.remove()`);
+  key("Left", ["control"]);
+  await sleep(200);
+  const outside = await pos();
+  await openTab();
+  await js(`document.querySelector('#settings-shortcuts [data-key="keys"] .pref-reset').click()`);
+  await sleep(300);
+  await close();
+  check(
+    "Ctrl+← set as Step back steps back, but in a text field it moves a word back",
+    ctrlLeft === "Ctrl+←" && inField.caret === 8 && inField.at === 2 && outside < 2 && JSON.stringify(saved()) === "{}",
+    JSON.stringify({ ctrlLeft, inField, outside }),
+  );
 };

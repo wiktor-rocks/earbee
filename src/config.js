@@ -313,11 +313,12 @@ export const CONFIG = {
   // how many past searches it keeps (the oldest go).
   search: { historyMax: 20 },
 
-  // Custom shortcuts (Settings › Shortcuts, ui/shortcut-editor.js): keys a
-  // user's own shortcut may not take, as the system, a text field or a
-  // Mac's menu bar has them. `ctrl`: only with Ctrl (Cmd on a Mac) held;
-  // left out, with or without. Shift doesn't matter.
+  // Keyboard shortcuts (ui/shortcuts.js).
   shortcuts: {
+    // Keys a user's own shortcut may not take (Settings › Shortcuts,
+    // ui/shortcut-editor.js), as the system, a text field or a Mac's menu
+    // bar has them. `ctrl`: only with Ctrl (Cmd on a Mac) held; left out,
+    // with or without. Shift doesn't matter.
     reserved: [
       { code: "Tab" }, // moving between the controls
       { code: "KeyA", ctrl: true }, // select all
@@ -331,6 +332,22 @@ export const CONFIG = {
       { code: "KeyM", ctrl: true }, // a Mac: minimise
       { code: "Comma", ctrl: true }, // a Mac's Settings…
       { code: "Backquote", ctrl: true }, // a Mac: the next window
+    ],
+    // Keys a text field keeps while it's being typed in, with Ctrl (Cmd)
+    // or Shift too: they move or delete in the text (Ctrl+← a word back).
+    // A user's own shortcut on one of them works everywhere else
+    // (ui/shortcuts.js). By `event.key`, so the number pad's count too.
+    textKeys: [
+      "ArrowLeft",
+      "ArrowRight",
+      "ArrowUp",
+      "ArrowDown",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+      "Backspace",
+      "Delete",
     ],
   },
 
