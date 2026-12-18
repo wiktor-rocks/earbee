@@ -8,8 +8,22 @@ const fs = require("fs");
 const path = require("path");
 
 module.exports = async function (h) {
-  const { wc, win, js, key, check, sleep, setFiles, shot, projectDialogs, recentFiles, FIXTURES, OUTPUT, DOWNLOADS } =
-    h;
+  const {
+    wc,
+    win,
+    js,
+    key,
+    check,
+    sleep,
+    setFiles,
+    shot,
+    projectDialogs,
+    menu,
+    recentFiles,
+    FIXTURES,
+    OUTPUT,
+    DOWNLOADS,
+  } = h;
 
   const folder = path.join(OUTPUT, "recent");
   fs.rmSync(folder, { recursive: true, force: true });
@@ -239,6 +253,74 @@ module.exports = async function (h) {
   projectDialogs.confirm = "discard";
   await pickInMenu("alpha.wav");
   check("…Don't save goes ahead", (await title()) === "EarBee — alpha.wav", await title());
+
+  /* ---------- A Mac's menu bar ---------- */
+
+  // Its commands (electron/app-menu.js), sent as main.js sends them; the
+  // page runs them (src/features/app-menu.js). File › Open's dialog is the
+  // main process's, answered by projectDialogs.choose.
+  const fromMenu = async (command, id) => {
+    menu.run(command, id);
+    await idle();
+  };
+  const asked = () => projectDialogs.asked.map(([kind]) => kind).join();
+  projectDialogs.asked.length = 0;
+  projectDialogs.choose = beta;
+  await fromMenu("open");
+  check(
+    "File › Open in a Mac's menu bar: the main process's dialog, then the song chosen opens",
+    asked() === "choose" && (await title()) === "EarBee — beta.wav",
+    `${asked()} ${await title()}`,
+  );
+  projectDialogs.choose = null;
+  await fromMenu("open");
+  check("…canceled, what's open stays", (await title()) === "EarBee — beta.wav", await title());
+  key("M");
+  await sleep(300);
+  projectDialogs.asked.length = 0;
+  projectDialogs.confirm = "cancel";
+  projectDialogs.choose = alpha;
+  await fromMenu("open");
+  check(
+    "…unsaved changes are asked about first; Cancel shows no dialog",
+    asked() === "confirm" && (await title()) === "EarBee — beta.wav •",
+    `${asked()} ${await title()}`,
+  );
+  projectDialogs.confirm = "discard";
+  await fromMenu("open");
+  check(
+    "…Don't save, then the dialog",
+    asked() === "confirm,confirm,choose" && (await title()) === "EarBee — alpha.wav",
+    `${asked()} ${await title()}`,
+  );
+  const betaEntry = recentFiles.list().files.find((entry) => entry.name === "beta.wav");
+  await fromMenu("recent", betaEntry?.id);
+  check("File › Open Recent opens the entry chosen", (await title()) === "EarBee — beta.wav", await title());
+  menu.run("save-as");
+  await sleep(300);
+  check("File › Save As… opens the Save dialog", await js(`saveDialog.open`));
+  projectDialogs.asked.length = 0;
+  await fromMenu("open");
+  check(
+    "…and while a dialog is open, the menu does nothing else",
+    asked() === "" && (await title()) === "EarBee — beta.wav",
+    `${asked()} ${await title()}`,
+  );
+  await js(`saveDialog.close()`);
+  await sleep(150);
+  for (const [command, dialog, item] of [
+    ["settings", "settingsDialog", "EarBee › Settings…"],
+    ["shortcuts", "shortcutsDialog", "Help › Keyboard Shortcuts"],
+    ["download", "downloadDialog", "File › From YouTube…"],
+    ["report-bug", "reportDialog", "Help › Report a Bug…"],
+  ]) {
+    menu.run(command);
+    await sleep(300);
+    check(`${item} opens its dialog`, await js(`${dialog}.open`));
+    await js(`${dialog}.close()`);
+    await sleep(150);
+  }
+  projectDialogs.choose = null;
 
   /* ---------- A file that has gone ---------- */
 

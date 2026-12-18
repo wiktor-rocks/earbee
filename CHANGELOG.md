@@ -4,7 +4,7 @@ EarBee is an Electron app for transcribing music. You open a song or a video, sl
 
 **Files**
 
-- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `page-guard.js` (what the page may do), `system.js` and `preload.js` (the page's bridge to them).
+- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `page-guard.js` (what the page may do), `app-menu.js` (a Mac's menu bar), `system.js` and `preload.js` (the page's bridge to them).
 - `src/`: the page, as ES modules in layers. `core/`, `themes/`, `search/` → `prefs/`, `marks/`, `project/` → `config.js` → `audio/`, `video/`, `waveform.js`, `timeline.js` → `context.js` → `ui/` → `features/` → `app.js`.
 - `index.html` and `style.css`: the page and its look.
 - `assets/`: the logo and icons; `scripts/make-images.py` makes them from the source image.
@@ -40,6 +40,30 @@ The architecture overview, the file map and a list of where to make common chang
 | §14 Startup                              | `src/app.js` (`start`)                                                                   |
 | `main.js`, `downloader.js`, `preload.js` | `electron/`                                                                              |
 | `tests/run.cjs` (one sequence)           | `tests/run.cjs` + `tests/e2e/`                                                           |
+
+---
+
+## 2026-12-18: A Mac's menu bar has File › Open, Open Recent, Save and the rest
+
+- **What:** on a Mac, the menu bar at the top of the screen has EarBee's own menus:
+  - **EarBee:** About, Settings… (⌘,), Hide, Quit.
+  - **File:** New Window (⌘N), Open… (⌘O), Open Recent (the projects, then the files, and Clear Menu), Save (⌘S), Save As… (⇧⌘S), From YouTube…, Close Window.
+  - **Edit**, **Window:** the usual ones.
+  - **View:** Enter Full Screen (from the source also Reload and the developer tools).
+  - **Help:** Keyboard Shortcuts, Report a Bug….
+
+  They work with no window open too: a window opens and does what was chosen. Windows and Linux are unchanged: they have no menu bar, as before.
+
+- **Why:** a user's request (GitHub #8): on a Mac the File menu had only Close Window, Electron's default. "I need to close EarBee and re-open to get the main menu again every time": on a Mac, closing the window leaves EarBee running, and nothing in the menu could open a file.
+- **How:**
+  - `electron/app-menu.js` builds the menu (`menuTemplate`; plain objects, so it's tested without a Mac) and sets it on a Mac only, again whenever the recent files change.
+  - Each item sends the window a command by name (`COMMANDS`, as `menu:command`): only a recent entry's id, never a path. `createMenuCommands` picks the window in front (a video window's own app window), or the newest one. With none open, it opens one (`createWindow` now returns it) and holds the command until that page says it's listening (`menu:listening`, sent by `onMenuCommand` in the preload). The page listens only once it's built (after `earbee.ready()`, in `src/app.js`), and the Open dialog goes over the window only once that shows (it may still be behind the splash). A page reloading gets nothing until it listens again.
+  - The page runs each command as its own buttons and keys do, unsaved changes asked about first (`src/features/app-menu.js`), but not over a dialog or while a file loads.
+  - File › Open can't use the page's file input: a click sent from the menu isn't the user's, and Chromium won't open the chooser for it. So the page asks first about unsaved changes, then the main process shows the native Open dialog (`project:choose`, `dialogs.choose`; every file shows, and the page says if one can't be played) and answers as for a recent file (`openChosen`).
+  - ⌘O, ⌘S and ⇧⌘S are the page's own keys, which it handles (and stops) first, so the menu only shows them; they reach the menu only with no window open.
+  - Undo in the Edit menu still only works in text fields (a mark's name). Undoing marks and regions is GitHub #7.
+- **Where:** `electron/app-menu.js` (new), `electron/main.js` (the "Menu" comment, `handleAppMenu`, `projectDialogs.choose`, `createWindow` returns the window), `electron/project-files.js` (`project:choose`), `electron/preload.js` (`onMenuCommand`, `project.choose`), `src/features/app-menu.js` (new), `src/features/project/index.js` (`openChosen`), `src/features/settings.js` (`openSettings` exported), `src/features/report-bug.js` (`reportBug`), `src/features/download.js` (`openDownloadDialog` exported), `src/app.js` (the file map, `bindAppMenu`); `tests/unit/app-menu.test.mjs` (new), `tests/e2e/harness.cjs` (`menu`, `projectDialogs.choose`), `tests/e2e/22-recent.cjs` ("A Mac's menu bar").
+- **Verified by:** `npm run check`; `TB_TOPICS=22 npm test`: 594 unit (the new ones: the menu's items and keys, Open Recent and Clear Menu, Reload only from the source, which window gets a command, a window opened when there's none, a reloading page, only the page's own commands, the menu set only on a Mac, Open's dialog for a song, a project, canceled, a file gone, a path from the page ignored), 70 e2e (each command, sent as main.js sends it: Open through the dialog, canceled, unsaved changes first, Open Recent, Save As, nothing while a dialog is open, Settings, Keyboard Shortcuts, From YouTube, Report a Bug), 48 smoke (the real `main.js`, on Linux). **Not verified:** on a Mac at all (no Mac here): the menu as it shows, its keys, a window opening from the menu with none open, and whether ⌘O runs only once (the page's key, not the menu's too).
 
 ---
 

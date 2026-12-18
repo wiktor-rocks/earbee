@@ -120,7 +120,7 @@ function showQuality() {
 
 // Starts on the kind and the best video quality set in Settings ›
 // Downloads, and says where the file will go, from there too.
-function openDownloadDialog(url = "") {
+export function openDownloadDialog(url = "") {
   // Not over another dialog (Settings) or while something loads.
   if (!bridge || isLoading() || document.querySelector("dialog[open]")) return;
   const { kind, folder, maxHeight, chapters } = getPrefs("downloads");

@@ -1,0 +1,323 @@
+// electron/app-menu.js: a Mac's menu bar, the commands it sends to the
+// pages, and File › Open's dialog (electron/project-files.js, "project:choose").
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, test } from "node:test";
+
+const require = createRequire(import.meta.url);
+const { COMMANDS, menuTemplate, createMenuCommands, handleAppMenu } = require("../../electron/app-menu.js");
+const { handleProjects } = require("../../electron/project-files.js");
+const { createMediaFiles } = require("../../electron/media-files.js");
+
+const NO_RECENT = { projects: [], files: [] };
+const template = (options = {}) =>
+  menuTemplate({
+    appName: "EarBee",
+    recent: NO_RECENT,
+    packaged: true,
+    run: () => {},
+    newWindow: () => {},
+    clearRecent: () => {},
+    ...options,
+  });
+const menuNamed = (menu, label) => menu.find((item) => item.label === label);
+const labels = (items) => items.map((item) => item.label ?? item.role ?? item.type);
+const itemNamed = (items, label) => items.find((item) => item.label === label);
+
+describe("the menu bar", () => {
+  test("File has what a Mac's File menu has", () => {
+    const file = menuNamed(template(), "File");
+    assert.deepEqual(labels(file.submenu), [
+      "New Window",
+      "Open…",
+      "Open Recent",
+      "separator",
+      "Save",
+      "Save As…",
+      "separator",
+      "From YouTube…",
+      "separator",
+      "close",
+    ]);
+  });
+
+  test("each item sends its command, with the keys a Mac shows", () => {
+    const run = [];
+    const menu = template({ run: (...args) => run.push(args) });
+    const file = menuNamed(menu, "File").submenu;
+    for (const [label, accelerator] of [
+      ["Open…", "CmdOrCtrl+O"],
+      ["Save", "CmdOrCtrl+S"],
+      ["Save As…", "Shift+CmdOrCtrl+S"],
+      ["From YouTube…", undefined],
+    ]) {
+      const item = itemNamed(file, label);
+      assert.equal(item.accelerator, accelerator, label);
+      item.click();
+    }
+    const settings = itemNamed(menuNamed(menu, "EarBee").submenu, "Settings…");
+    assert.equal(settings.accelerator, "CmdOrCtrl+,");
+    settings.click();
+    for (const item of menu.find((entry) => entry.role === "help").submenu) item.click();
+    assert.deepEqual(run, [["open"], ["save"], ["save-as"], ["download"], ["settings"], ["shortcuts"], ["report-bug"]]);
+    for (const [command] of run) assert.ok(COMMANDS.includes(command), command);
+  });
+
+  test("New Window opens a window, in the main process", () => {
+    let opened = 0;
+    itemNamed(menuNamed(template({ newWindow: () => opened++ }), "File").submenu, "New Window").click();
+    assert.equal(opened, 1);
+  });
+
+  test("Open Recent lists the projects, then the files, and Clear Menu", () => {
+    const run = [];
+    let cleared = 0;
+    const recent = {
+      projects: [{ id: "p1", name: "work.ebee" }],
+      files: [
+        { id: "f1", name: "a.mp3" },
+        { id: "f2", name: "b.mp4" },
+      ],
+    };
+    const menu = template({ recent, run: (...args) => run.push(args), clearRecent: () => cleared++ });
+    const openRecent = itemNamed(menuNamed(menu, "File").submenu, "Open Recent");
+    assert.equal(openRecent.enabled, true);
+    assert.deepEqual(labels(openRecent.submenu), [
+      "work.ebee",
+      "separator",
+      "a.mp3",
+      "b.mp4",
+      "separator",
+      "Clear Menu",
+    ]);
+    itemNamed(openRecent.submenu, "b.mp4").click();
+    itemNamed(openRecent.submenu, "Clear Menu").click();
+    assert.deepEqual(run, [["recent", "f2"]]);
+    assert.equal(cleared, 1);
+  });
+
+  test("Open Recent with nothing on the list can't be opened", () => {
+    const openRecent = itemNamed(menuNamed(template(), "File").submenu, "Open Recent");
+    assert.equal(openRecent.enabled, false);
+    assert.deepEqual(openRecent.submenu, []);
+  });
+
+  test("only as many recent entries as the page's File menu shows", () => {
+    const files = Array.from({ length: 8 }, (_, i) => ({ id: `f${i}`, name: `${i}.mp3` }));
+    const openRecent = itemNamed(
+      menuNamed(template({ recent: { projects: [], files } }), "File").submenu,
+      "Open Recent",
+    );
+    assert.deepEqual(labels(openRecent.submenu), [
+      "0.mp3",
+      "1.mp3",
+      "2.mp3",
+      "3.mp3",
+      "4.mp3",
+      "separator",
+      "Clear Menu",
+    ]);
+  });
+
+  test("Reload and the developer tools only from the source", () => {
+    const view = (packaged) => labels(menuNamed(template({ packaged }), "View").submenu);
+    assert.deepEqual(view(true), ["togglefullscreen"]);
+    assert.deepEqual(view(false), ["reload", "toggleDevTools", "separator", "togglefullscreen"]);
+  });
+});
+
+// A stand-in window: its page records what it was sent, and can be told
+// it's reloading or gone.
+function fakeWindow(id, parent = null) {
+  const handlers = {};
+  const sent = [];
+  const webContents = {
+    id,
+    send: (channel, message) => sent.push([channel, message]),
+    once: (name, handler) => (handlers[name] = handler),
+    emit: (name) => handlers[name]?.(),
+  };
+  return { webContents, sent, isDestroyed: () => false, getParentWindow: () => parent };
+}
+
+describe("sending the commands", () => {
+  function setup({ windows = [], focused = null } = {}) {
+    const state = { windows, focused, opened: [] };
+    const commands = createMenuCommands({
+      windows: () => state.windows,
+      focused: () => state.focused,
+      newWindow: () => {
+        const win = fakeWindow(100 + state.opened.length);
+        state.opened.push(win);
+        state.windows.push(win);
+        return win;
+      },
+    });
+    return { commands, state };
+  }
+
+  test("to the window in front, once its page listens", () => {
+    const [a, b] = [fakeWindow(1), fakeWindow(2)];
+    const { commands } = setup({ windows: [a, b], focused: a });
+    commands.listening(a.webContents);
+    commands.listening(b.webContents);
+    commands.run("save");
+    commands.run("recent", "f1");
+    assert.deepEqual(a.sent, [
+      ["menu:command", { command: "save" }],
+      ["menu:command", { command: "recent", id: "f1" }],
+    ]);
+    assert.deepEqual(b.sent, []);
+  });
+
+  test("the video window in front: to its app window", () => {
+    const app = fakeWindow(1);
+    const video = fakeWindow(2, app);
+    const { commands } = setup({ windows: [app], focused: video });
+    commands.listening(app.webContents);
+    commands.run("open");
+    assert.deepEqual(app.sent, [["menu:command", { command: "open" }]]);
+  });
+
+  test("nothing in front (EarBee in the background): to the newest window", () => {
+    const [a, b] = [fakeWindow(1), fakeWindow(2)];
+    const { commands } = setup({ windows: [a, b] });
+    commands.listening(b.webContents);
+    commands.run("open");
+    assert.deepEqual(b.sent, [["menu:command", { command: "open" }]]);
+  });
+
+  test("no window open (a Mac): one opens, and gets it once it listens", () => {
+    const { commands, state } = setup();
+    commands.run("open");
+    assert.equal(state.opened.length, 1);
+    const [win] = state.opened;
+    assert.deepEqual(win.sent, []);
+    commands.listening(win.webContents);
+    assert.deepEqual(win.sent, [["menu:command", { command: "open" }]]);
+    commands.run("save"); // now there's a window: no second one
+    assert.equal(state.opened.length, 1);
+    assert.deepEqual(win.sent.at(-1), ["menu:command", { command: "save" }]);
+  });
+
+  test("a page reloading gets nothing until it listens again", () => {
+    const win = fakeWindow(1);
+    const { commands } = setup({ windows: [win], focused: win });
+    commands.listening(win.webContents);
+    win.webContents.emit("did-start-loading");
+    commands.run("settings");
+    assert.deepEqual(win.sent, []);
+    commands.listening(win.webContents);
+    assert.deepEqual(win.sent, [["menu:command", { command: "settings" }]]);
+  });
+
+  test("only the page's own commands, and an id only as text", () => {
+    const win = fakeWindow(1);
+    const { commands } = setup({ windows: [win], focused: win });
+    commands.listening(win.webContents);
+    commands.run("delete-everything");
+    commands.run("recent", /** @type {any} */ (42));
+    assert.deepEqual(win.sent, [["menu:command", { command: "recent", id: "42" }]]);
+  });
+});
+
+describe("setting the menu", () => {
+  function setup(platform) {
+    const set = [];
+    const Menu = { buildFromTemplate: (items) => items, setApplicationMenu: (menu) => set.push(menu) };
+    const listeners = [];
+    let lists = NO_RECENT;
+    const recentFiles = { list: () => lists, onChange: (listener) => listeners.push(listener), clear() {} };
+    const ipc = new Map();
+    const ipcMain = { on: (channel, listener) => ipc.set(channel, listener) };
+    handleAppMenu(ipcMain, {
+      Menu,
+      recentFiles,
+      windows: () => [],
+      focused: () => null,
+      newWindow: () => fakeWindow(1),
+      packaged: true,
+      appName: "EarBee",
+      platform,
+    });
+    const change = (next) => {
+      lists = next;
+      for (const listener of listeners) listener();
+    };
+    return { set, ipc, change };
+  }
+
+  test("on a Mac, and again when the recent files change", () => {
+    const { set, change } = setup("darwin");
+    assert.equal(set.length, 1);
+    change({ projects: [], files: [{ id: "f1", name: "a.mp3" }] });
+    assert.equal(set.length, 2);
+    const openRecent = itemNamed(menuNamed(set[1], "File").submenu, "Open Recent");
+    assert.equal(openRecent.submenu[0].label, "a.mp3");
+  });
+
+  test("not on Windows or Linux, which have no menu bar; the pages are heard anyway", () => {
+    for (const platform of ["win32", "linux"]) {
+      const { set, ipc } = setup(platform);
+      assert.deepEqual(set, []);
+      assert.ok(ipc.has("menu:listening"));
+    }
+  });
+});
+
+describe("File › Open's dialog", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-app-menu-test-"));
+  after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const songFile = path.join(folder, "song.mp3");
+  const projectFile = path.join(folder, "work.ebee");
+  fs.writeFileSync(songFile, "song");
+  fs.writeFileSync(projectFile, "project");
+  const sender = { id: 1 };
+
+  function setup(chosen) {
+    const handlers = new Map();
+    const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler), on() {} };
+    const mediaFiles = createMediaFiles();
+    const opened = [];
+    const asked = [];
+    handleProjects(ipcMain, /** @type {any} */ ({}), {
+      mediaFiles,
+      dialogs: /** @type {any} */ ({ choose: async (from) => (asked.push(from), chosen) }),
+      state: new Map(),
+      recentFiles: /** @type {any} */ ({ add() {} }),
+      open: async (from, file) => (opened.push([from, file]), { ok: true, path: file, sections: {} }),
+    });
+    // The page sends nothing but the request: a path it added is ignored.
+    const choose = () => handlers.get("project:choose")({ sender }, "/etc/passwd");
+    return { choose, mediaFiles, opened, asked };
+  }
+
+  test("a song or video: its URL, from the path the dialog gave", async () => {
+    const { choose, mediaFiles, asked } = setup(songFile);
+    const answer = await choose();
+    assert.equal(answer.ok, true);
+    assert.equal(answer.media.name, "song.mp3");
+    assert.equal(mediaFiles.lookup(answer.media.url).path, songFile);
+    assert.deepEqual(asked, [sender]);
+  });
+
+  test("a project: opened as the page's own Open opens it", async () => {
+    const { choose, opened } = setup(projectFile);
+    assert.equal((await choose()).path, projectFile);
+    assert.deepEqual(opened, [[sender, projectFile]]);
+  });
+
+  test("canceled: nothing opens", async () => {
+    const { choose, opened } = setup(null);
+    assert.deepEqual(await choose(), { ok: false, canceled: true });
+    assert.deepEqual(opened, []);
+  });
+
+  test("a file that isn't there: says so", async () => {
+    const { choose } = setup(path.join(folder, "gone.mp3"));
+    assert.deepEqual(await choose(), { ok: false, error: "Not a file." });
+  });
+});

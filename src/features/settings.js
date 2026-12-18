@@ -121,7 +121,10 @@ function moveBetweenTabs(event) {
   tab.click();
 }
 
-function openSettings(button) {
+// From a button (which gets the focus back), or a Mac's menu bar (none;
+// src/features/app-menu.js).
+/** @param {HTMLElement | null} [button] */
+export function openSettings(button = null) {
   if (dialog.open) return;
   opener = button;
   message.textContent = "";

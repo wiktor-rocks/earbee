@@ -10,6 +10,8 @@
 //     whether there are unsaved changes; a File's path is found here, so
 //     the page never names a path itself;
 //   - the recent files (see recent-files.js): listed and opened by id;
+//   - a Mac's menu bar (see app-menu.js): the commands chosen there, by
+//     name, and its File › Open, whose dialog the main process shows;
 //   - the settings (see prefs-store.js): read at startup, changed one at a
 //     time, and every change heard; the saved colour theme is applied here,
 //     before the page renders, so it never flashes the default colours;
@@ -167,6 +169,10 @@ contextBridge.exposeInMainWorld("earbee", {
     registerMedia: (file) => ipcRenderer.invoke("project:register-media", pathOf(file)),
     // { path, name, sections, media: { name, url }, embedded, linkable, relinked }
     open: (file) => ipcRenderer.invoke("project:open", pathOf(file)),
+    // File › Open in a Mac's menu bar: the native Open dialog, then what
+    // open answers for a project, or { ok: true, media: { name, url } } for
+    // a song or video (as recent.open), or { ok: false, canceled?, error? }.
+    choose: () => ipcRenderer.invoke("project:choose"),
     // { file (null: ask), mediaUrl, embed, duration, sections } → { path, name, embedded, linkable }.
     // `file` must be a path open or save gave this window (project-files.js).
     save: (request) => ipcRenderer.invoke("project:save", request),
@@ -204,6 +210,17 @@ contextBridge.exposeInMainWorld("earbee", {
       ipcRenderer.on("recent:changed", listener);
       return () => ipcRenderer.removeListener("recent:changed", listener);
     },
+  },
+
+  // A Mac's menu bar (src/features/app-menu.js, electron/app-menu.js):
+  // calls `callback` with each { command, id? } chosen there for this
+  // window. The main process holds them back until this is called.
+  // Returns a function that stops it.
+  onMenuCommand(callback) {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on("menu:command", listener);
+    ipcRenderer.send("menu:listening");
+    return () => ipcRenderer.removeListener("menu:command", listener);
   },
 
   // The last session (src/features/project/last-session.js,

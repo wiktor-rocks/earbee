@@ -36,7 +36,7 @@ const NOT_COPIED =
 // Opened at once, while the click still counts as the user's (a dialog
 // opened without that closes with the one under it on Esc: Settings),
 // then the log is copied and the first line says how that went.
-/** @param {HTMLElement} button */
+/** @param {HTMLElement | null} button */
 async function openReport(button) {
   if (dialog.open) return;
   opener = button;
@@ -80,6 +80,9 @@ export function reportBugButton() {
   onClick(button, () => openReport(button));
   return button;
 }
+
+/** Report a bug from a Mac's menu bar (src/features/app-menu.js): no button to give the focus back to. */
+export const reportBug = () => canReportBug && openReport(null);
 
 export function bindReportBug() {
   if (!canReportBug) return; // a plain browser: the welcome button stays hidden

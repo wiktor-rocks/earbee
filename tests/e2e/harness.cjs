@@ -108,15 +108,16 @@ async function createHarness() {
     onDownloaded: unsavedDownloads.downloaded,
   });
   // Project files as main.js handles them, with stand-in dialogs: each
-  // answers what `projectDialogs` holds (save/locate: a path or null;
+  // answers what `projectDialogs` holds (save/locate/choose: a path or null;
   // confirm: "save" | "discard" | "cancel") and is recorded in `asked`.
-  const projectDialogs = { save: null, locate: null, confirm: "discard", asked: [] };
+  const projectDialogs = { save: null, locate: null, choose: null, confirm: "discard", asked: [] };
   const { createProjectFiles, handleProjects } = require(path.join(PROJECT, "electron", "project-files.js"));
   const answer = (kind) => async (_sender, detail) => (projectDialogs.asked.push([kind, detail]), projectDialogs[kind]);
   const stubDialogs = {
     save: answer("save"),
     locate: answer("locate"),
     confirm: answer("confirm"),
+    choose: answer("choose"), // File › Open in a Mac's menu bar
   };
   const projectState = new Map();
   const projectFiles = createProjectFiles({ mediaFiles, dialogs: stubDialogs, appVersion: "test" });
@@ -170,6 +171,19 @@ async function createHarness() {
     projectFiles,
     pages: () => BrowserWindow.getAllWindows().map((win) => win.webContents),
     open: openProject,
+  });
+  // A Mac's menu bar (electron/app-menu.js), as main.js sets it up, but
+  // without the menu (this isn't a Mac): `menu.run(command, id?)` sends the
+  // page what an item of it sends. Always to the one window.
+  const menu = require(path.join(PROJECT, "electron", "app-menu.js")).handleAppMenu(ipcMain, {
+    Menu: null,
+    recentFiles,
+    windows: () => [win],
+    focused: () => win,
+    newWindow: () => win,
+    packaged: false,
+    appName: "EarBee",
+    platform: "linux",
   });
   // setStemCopyDelay(ms): each stem kept for the last session takes that
   // much longer, so a test can play, save or open something meanwhile.
@@ -464,6 +478,7 @@ async function createHarness() {
     report, // Report a bug: { opened: the links asked for, fails: whether they can't open }
     clipboardText: () => require("electron").clipboard.readText(),
     projectDialogs,
+    menu, // a Mac's menu bar: menu.run(command, id?)
     recentFiles,
     recentFilesPath,
     sessions, // the last session (electron/session-store.js)

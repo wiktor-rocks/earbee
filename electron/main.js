@@ -32,6 +32,10 @@
 //              with unsaved changes asks first (guardClose).
 //   Recent     The projects and files opened lately (recent-files.js,
 //              recent-files.json), listed and opened through the preload.
+//   Menu       On a Mac, the menu bar at the top of the screen
+//              (app-menu.js): File › Open, Open Recent, Save and the rest,
+//              sent to the page as commands; New Window. Elsewhere there's
+//              no menu bar.
 //   Last       The last session, kept as you go (session-store.js,
 //   session    last-session/), offered back on the next start.
 //   Window    Remembers its size, position and maximised state between
@@ -53,6 +57,7 @@ const {
   clipboard,
   dialog,
   ipcMain: anyonesIpc,
+  Menu,
   MessageChannelMain,
   nativeTheme,
   net,
@@ -82,6 +87,7 @@ const { allowVideoWindow, handleVideoWindows } = require("./windows"); // Video 
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
 const { handleUpdates, updateMode } = require("./updates"); // Updates (src/features/updates.js)
 const { limitPermissions, trustedIpc } = require("./page-guard");
+const { handleAppMenu } = require("./app-menu");
 
 const ROOT = path.join(__dirname, ".."); // the app's files: index.html, src/, assets/
 // Every handler below hears only the app's own page (page-guard.js).
@@ -191,6 +197,18 @@ const projectDialogs = {
     });
     return canceled || !filePaths.length ? null : filePaths[0];
   },
+  // File › Open in a Mac's menu bar (app-menu.js). Every file shows: the
+  // page says so if one can't be played. Over its window only once that
+  // shows: a window just opened for it may still be behind the splash.
+  async choose(sender) {
+    /** @type {import("electron").OpenDialogOptions} */
+    const options = { title: "Open a song, video or project", properties: ["openFile"] };
+    const shown = owner(sender)?.isVisible() ? owner(sender) : null;
+    const { canceled, filePaths } = await (shown
+      ? dialog.showOpenDialog(shown, options)
+      : dialog.showOpenDialog(options));
+    return canceled || !filePaths.length ? null : filePaths[0];
+  },
   async confirm(sender, name) {
     const { response } = await withOwner(sender, dialog.showMessageBox, {
       type: "warning",
@@ -282,6 +300,7 @@ function createWindow() {
   });
   handleRendererCrash(win, dialog);
   win.loadFile(path.join(ROOT, "index.html"));
+  return win;
 }
 
 app.whenReady().then(() => {
@@ -374,6 +393,16 @@ app.whenReady().then(() => {
     mediaKept: unsavedDownloads.kept,
   });
   handleRecentFiles(ipcMain, recentFiles, { mediaFiles, projectFiles, pages, open: openProject });
+  // A Mac's menu bar (app-menu.js); elsewhere, only the pages' "listening".
+  handleAppMenu(ipcMain, {
+    Menu,
+    recentFiles,
+    windows: () => [...mainWindows],
+    focused: () => BrowserWindow.getFocusedWindow(),
+    newWindow: createWindow,
+    packaged: app.isPackaged,
+    appName: app.name,
+  });
   // An earlier run's stems copies nothing names any more, a day old, go
   // now, not only after the next change. (Not younger ones: `npm start`
   // beside the installed EarBee uses the same folder, lock or not.)

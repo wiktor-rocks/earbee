@@ -21,6 +21,10 @@
 //                   With one, it must be a project this window opened or
 //                   saved (ownProjects, below).
 //                   Opening, each blob is served by URL, as the media is.
+//   choose          File › Open in a Mac's menu bar (app-menu.js): the native
+//                   Open dialog, shown here, then what opening that file
+//                   answers: a project as `open` does, else the song or
+//                   video's URL (as a recent file's, recent-files.js).
 //   confirm         Save / Don't save / Cancel, before unsaved changes are lost.
 //   dirty, close    whether the page has unsaved changes, for guardClose().
 //
@@ -118,6 +122,7 @@ async function replaceFile(from, to) {
  * @property {(sender: any, defaultPath: string) => Promise<string | null>} save Save as: a path, or null if canceled.
  * @property {(sender: any, name: string, defaultPath: string) => Promise<string | null>} locate Where a missing media file is, or null.
  * @property {(sender: any, name: string) => Promise<"save" | "discard" | "cancel">} confirm Unsaved changes: what to do.
+ * @property {(sender: any) => Promise<string | null>} [choose] Open: a song, video or project, or null if canceled.
  */
 
 /**
@@ -335,6 +340,16 @@ function handleProjects(
     }),
   );
   ipcMain.handle("project:open", (event, file) => answer(() => open(event.sender, String(file ?? ""))));
+  // The path comes from the dialog, here, never from the page.
+  ipcMain.handle("project:choose", (event) =>
+    answer(async () => {
+      const file = dialogs.choose ? await dialogs.choose(event.sender) : null;
+      if (!file) return { ok: false, canceled: true };
+      if (project.isProjectName(path.basename(file))) return open(event.sender, file);
+      if (!(await isFile(file))) return { ok: false, error: "Not a file." };
+      return { ok: true, media: { name: path.basename(file), url: mediaFiles.share(file) } };
+    }),
+  );
   ipcMain.handle("project:save", (event, request) =>
     answer(async () => {
       // The media as it is before the save (put inside, it's the project after).

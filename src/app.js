@@ -162,7 +162,9 @@
  *                  and in Settings › Notifications: copies the log, then
  *                  an email or a GitHub issue), file-menu.js
  *                  (the File menu), recent.js (the recent files, on the
- *                  welcome screen and in that menu), layout.js (the shortcuts dialog, the
+ *                  welcome screen and in that menu), app-menu.js (a
+ *                  Mac's menu bar: its commands, sent by
+ *                  electron/app-menu.js), layout.js (the shortcuts dialog, the
  *                  sidebar toggle), project/ (saving and opening project
  *                  files: index.js; what they save: sections.js; the last
  *                  session, kept as you go and offered back: last-session.js),
@@ -366,6 +368,7 @@ import { bindSettings, isSettingsOpen } from "./features/settings.js";
 import { bindReportBug, isReportOpen } from "./features/report-bug.js";
 import { bindFileMenu, isFileMenuOpen } from "./features/file-menu.js";
 import { bindRecent } from "./features/recent.js";
+import { bindAppMenu } from "./features/app-menu.js";
 import {
   bindPlayback,
   bindTransportButtons,
@@ -838,7 +841,12 @@ function start() {
   setTimeout(() => dom.welcome.classList.add("settled"), 1000);
   // The window stays hidden behind a splash until now (electron/windows.js),
   // and until the recent files are in place, so the screen doesn't jump.
-  Promise.allSettled([recentShown, lastSessionShown]).finally(() => /** @type {any} */ (window).earbee?.ready?.());
+  // A Mac's menu bar (electron/app-menu.js) gets the page then too: a
+  // command chosen with no window open waits for this new one to be built.
+  Promise.allSettled([recentShown, lastSessionShown]).finally(() => {
+    /** @type {any} */ (window).earbee?.ready?.();
+    bindAppMenu();
+  });
 }
 
 start();
