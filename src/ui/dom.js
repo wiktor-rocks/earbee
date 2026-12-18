@@ -75,6 +75,7 @@ export const dom = {
   fileMeta: $("fileMeta"),
   trackTime: $("trackTime"),
   loopInfo: $("loopInfo"),
+  loopClear: /** @type {HTMLButtonElement} */ ($("loopClear")),
   playButton: /** @type {HTMLButtonElement} */ ($("play")),
   playLabel: $("playLabel"),
   stopButton: /** @type {HTMLButtonElement} */ ($("stop")),
@@ -219,9 +220,10 @@ export function renderBeatInfo() {
 
 // The loop readout, in the side panel's Loop section; dimmed while the
 // loop is off. Kept short (↻, like the ▶ and ■ chips); the tooltip has it
-// in full in case the chip is cut off.
+// in full in case the chip is cut off. Its ✕ shows with it, on or off.
 export function renderLoopInfo(region) {
   dom.loopInfo.hidden = !region;
+  dom.loopClear.hidden = !region;
   if (!region) return;
   const start = formatTrackTime(region.start);
   const end = formatTrackTime(region.end);

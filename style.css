@@ -3342,11 +3342,21 @@ button.mark-remove {
   margin-left: -9px;
 }
 
-/* Loop: its span across the section, in line with the title; with no
+/* Loop: its span across the section, in line with the title, and ✕ at
+   the end of its line (red under the pointer, like a mark's ×); with no
    loop, how to make one. */
 .loop-group .loop-info {
-  flex: 1 1 100%;
+  flex: 1 1 0;
   margin-left: -9px;
+}
+
+.loop-group .loop-clear {
+  flex: none;
+  margin: -4px -6px -4px 0;
+}
+
+.loop-clear:hover {
+  color: var(--danger);
 }
 
 .loop-hint {

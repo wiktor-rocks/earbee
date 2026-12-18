@@ -342,6 +342,36 @@ module.exports = async function (h) {
   );
   check("region removed from waveform", regionHidden);
 
+  // The ✕ beside the loop's chip removes the loop too, on or off (GitHub
+  // #4), clicked as a user would; then keys go to the shortcuts again.
+  const clearButton = () =>
+    js(
+      `(() => { const b = document.getElementById("loopClear"); b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect(); return { hidden: b.hidden, title: b.title, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), hint: getComputedStyle(document.querySelector(".loop-hint")).display }; })()`,
+    );
+  let clear = await clearButton();
+  check("no loop: no ✕, the hint instead", clear.hidden && clear.hint !== "none", JSON.stringify(clear));
+  await drag(5, 7, ["shift"]);
+  key("L"); // off: the ✕ still shows
+  await sleep(100);
+  clear = await clearButton();
+  check(
+    "✕ shows with the loop, on or off, and names its key",
+    !clear.hidden && clear.hint === "none" && clear.title === "Remove the loop (Shift+L)",
+    JSON.stringify(clear),
+  );
+  await shot("loop-clear.png");
+  wc.sendInputEvent({ type: "mouseDown", x: clear.x, y: clear.y, button: "left", clickCount: 1 });
+  wc.sendInputEvent({ type: "mouseUp", x: clear.x, y: clear.y, button: "left", clickCount: 1 });
+  await sleep(150);
+  const afterClear = await js(
+    `(() => { const e = document.querySelector("#waveform > div").shadowRoot.querySelector('[part~="loop-region"]'); return { region: !e || e.hidden, button: loopClear.hidden, focus: document.activeElement === document.body }; })()`,
+  );
+  check(
+    "✕ removes the loop (chip, waveform, ✕), and gives its focus back",
+    (await loopInfo()).hidden && afterClear.region && afterClear.button && afterClear.focus,
+    JSON.stringify(afterClear),
+  );
+
   // A loop doesn't change the waveform's size: its chip shows in the side
   // panel (so the waveform keeps its height), and a loop
   // reaching the end stays inside the track (whose scrollWidth the ruler,

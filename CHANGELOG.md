@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: The loop has an ✕ that removes it
+
+- **What:** the side panel's Loop section has an ✕ at the end of the loop's line, as each mark in the marks list has its ×. A click removes the loop, on or off, the same as Shift+L; it turns red under the pointer, and its tooltip names the key ("Remove the loop (Shift+L)", as the user's keyboard prints it). With no loop, neither the ✕ nor the chip shows, only the hint on how to make one.
+- **Why:** GitHub #4, point 3: "Once I create a loop, I can't get rid of it. It would be good to have a little X to remove the loop the same way the marks have that." Shift+L already cleared it, but nothing on screen did. Its reporter was told it would come in a future release; first on the list of what users asked for (`local/PRIORITY-USER-REQUESTS.md`, the owner's call).
+- **How:** a button `#loopClear` beside `#loopInfo`, shown and hidden with it by `renderLoopInfo`; a click calls `clearLoop`, as Shift+L does. It always shows while there's a loop (unlike a mark's ×, which shows under the pointer), since the point is that it can be found. The loop's chip now shares its line with it (`flex: 1 1 0` instead of `1 1 100%`). Not undoable, like Shift+L: undo covers marks and regions only.
+- **Where:** `index.html` (the Loop section), `src/ui/dom.js` (`dom.loopClear`, `renderLoopInfo`), `src/features/playback.js` (`bindTransportButtons`), `style.css` (the Loop section, in "Sound dock"); `docs/glossary.md` (Loop); `tests/e2e/03-audio-and-loop.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=03 npm test`: 674 unit (2 skipped), 56 e2e (new in 03: no ✕ without a loop, the hint instead; the ✕ shows with a loop turned off, its tooltip naming Shift+L; a real click on it removes the chip, the loop on the waveform and the ✕, and gives its focus back), 48 smoke. Its look checked on the test's screenshot (`tests/output/loop-clear.png`). **Not checked:** by hand in `npm start`; big video; a narrow side panel.
+
+---
+
 ## 2026-12-18: Fixes from a code review: a folder with %, text fields keep their keys, the video window let go
 
 - **What:** three fixes (none released yet):

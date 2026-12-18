@@ -169,6 +169,7 @@ export function bindTransportButtons() {
   onClick(dom.stepSize, (event) => cycleStepSize(event.shiftKey ? -1 : 1));
   onClick(dom.startPointButton, () => player.transport.seek(startPoint()));
   onClick(dom.stopPointButton, () => stopPoint !== null && player.transport.seek(stopPoint));
+  onClick(dom.loopClear, clearLoop);
 }
 
 // Keeps returnPoint up to date, and releases held keys when the window

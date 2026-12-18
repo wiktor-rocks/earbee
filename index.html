@@ -713,12 +713,23 @@
             </div>
 
             <!-- The A–B loop: its span (renderLoopInfo in ui/dom.js), dimmed while
-                 it's off; with none, how to make one. -->
+                 it's off, and ✕ to remove it, as a mark has; with none, how to
+                 make one. -->
             <div class="dock-group loop-group">
               <div class="dock-title">
                 <h2>Loop</h2>
               </div>
               <output id="loopInfo" class="chip-button loop-info" aria-label="Loop" hidden></output>
+              <button
+                id="loopClear"
+                class="icon-button small loop-clear"
+                type="button"
+                data-key-title="Remove the loop ({key:loop.clear})"
+                aria-label="Remove the loop"
+                hidden
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+              </button>
               <p class="loop-hint">
                 Shift+drag on the waveform, or <kbd data-key-text="{key:loop.start}">[</kbd> and
                 <kbd data-key-text="{key:loop.end}">]</kbd>
