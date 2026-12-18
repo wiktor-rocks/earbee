@@ -149,7 +149,8 @@
  *                  label), theme.js (applying a
  *                  theme), prefs.js (the settings: values, changes,
  *                  listeners), pref-fields.js (one Settings control per
- *                  field type), menu.js (popover menus),
+ *                  field type), shortcut-editor.js (Settings ›
+ *                  Shortcuts: the user's own keys), menu.js (popover menus),
  *                  context-menu.js (the right-click menu, its items
  *                  added by each feature: addContextMenu), storage.js
  *                  (browser storage that never throws), toast.js
@@ -173,10 +174,13 @@
  *                  Mac's menu bar: its commands, sent by
  *                  electron/app-menu.js), undo.js (undo and redo:
  *                  the one history, which features join with
- *                  addUndoable), layout.js (the shortcuts dialog, the
- *                  sidebar toggle), project/ (saving and opening project
- *                  files: index.js; what they save: sections.js; the last
- *                  session, kept as you go and offered back: last-session.js),
+ *                  addUndoable), custom-shortcuts.js (Settings ›
+ *                  Shortcuts: the user's own keys, applied to SHORTCUTS;
+ *                  wiring marked "Custom shortcuts ("), layout.js
+ *                  (the shortcuts dialog, the sidebar toggle), project/
+ *                  (saving and opening project files: index.js; what
+ *                  they save: sections.js; the last session, kept as you
+ *                  go and offered back: last-session.js),
  *                  video-window/ (the video in a window of its own, with
  *                  its own video-window.css; self-contained, its wiring
  *                  marked "Video window ("),
@@ -382,6 +386,7 @@ import { bindStems } from "./features/stems/index.js"; // Stems (src/features/st
 import { bindTuning, tune } from "./features/tuning.js"; // Tuning (src/features/tuning.js)
 import { bindFileDrop, bindFileInput, bindLoadCancel, isLoading } from "./features/open-file.js";
 import { bindProject, isSaveDialogOpen, openFile, saveProject, saveProjectAs } from "./features/project/index.js";
+import { bindCustomShortcuts } from "./features/custom-shortcuts.js"; // Custom shortcuts (src/features/custom-shortcuts.js)
 import { bindSettings, isSettingsOpen } from "./features/settings.js";
 import { bindReportBug, isReportOpen } from "./features/report-bug.js";
 import { bindFileMenu, isFileMenuOpen } from "./features/file-menu.js";
@@ -422,7 +427,7 @@ import {
 import { bindContextMenu, isContextMenuOpen } from "./ui/context-menu.js";
 import { $, dom, renderStepSize, renderTrackTime, renderTransportState, reportError, showNotice } from "./ui/dom.js";
 import { captureProblems } from "./ui/problems.js";
-import { useShortcutKeys, watchKeys } from "./ui/key-layout.js";
+import { watchKeys } from "./ui/key-layout.js";
 import { bindFocus, bindShortcuts, renderShortcutLegend } from "./ui/shortcuts.js";
 import { getPrefs, onPrefsChange } from "./ui/prefs.js";
 import { followThemePrefs, onThemeChange } from "./ui/theme.js";
@@ -537,11 +542,14 @@ function escape() {
 }
 
 // menuBar: on a Mac, EarBee's menu bar has the key too and runs it instead
-// (electron/app-menu.js), so it runs once.
+// (electron/app-menu.js), so it runs once. fixed: the standard keys, the
+// same in every app, which Settings › Shortcuts doesn't change (Custom
+// shortcuts, src/features/custom-shortcuts.js).
 /** @type {Shortcut[]} */
 const SHORTCUTS = [
   {
     id: "file.open",
+    fixed: true,
     group: "File",
     codes: ["KeyO"],
     ctrl: true,
@@ -552,6 +560,7 @@ const SHORTCUTS = [
   },
   {
     id: "file.save",
+    fixed: true,
     group: "File",
     codes: ["KeyS"],
     ctrl: true,
@@ -561,6 +570,7 @@ const SHORTCUTS = [
   },
   {
     id: "file.save-as",
+    fixed: true,
     group: "File",
     codes: ["KeyS"],
     ctrl: true,
@@ -575,6 +585,7 @@ const SHORTCUTS = [
   // (core/key-bindings.js).
   {
     id: "edit.undo",
+    fixed: true,
     group: "Edit",
     codes: ["KeyZ"],
     ctrl: true,
@@ -585,6 +596,7 @@ const SHORTCUTS = [
   },
   {
     id: "edit.redo",
+    fixed: true,
     group: "Edit",
     codes: ["KeyZ"],
     ctrl: true,
@@ -597,6 +609,7 @@ const SHORTCUTS = [
   // Ctrl+Y isn't in the Mac's menu, so it's always the page's.
   {
     id: "edit.redo-y",
+    fixed: true,
     group: "Edit",
     codes: ["KeyY"],
     ctrl: true,
@@ -792,6 +805,7 @@ const SHORTCUTS = [
   },
   {
     id: "escape",
+    fixed: true,
     group: "Marks",
     codes: ["Escape"],
     description: "Stop marking a region / leave big video / deselect the mark",
@@ -862,11 +876,11 @@ function start() {
 
   buildSpeedChips();
   buildEqKnobs();
-  // The keys' labels, in the user's keyboard layout (ui/key-layout.js):
-  // before anything names a key.
-  useShortcutKeys(SHORTCUTS);
+  // The shortcuts' keys, the user's own applied, and their labels in the
+  // user's keyboard layout (ui/key-layout.js): before anything names a key.
+  bindCustomShortcuts(SHORTCUTS); // Custom shortcuts (src/features/custom-shortcuts.js)
   watchKeys();
-  renderShortcutLegend(SHORTCUTS);
+  renderShortcutLegend();
 
   initSliders();
   setEqEnabled(settings.eqEnabled);
@@ -912,10 +926,10 @@ function start() {
     isSettingsOpen() ||
     isReportOpen() ||
     dom.shortcutsDialog.open;
-  bindShortcuts(SHORTCUTS, keysBlocked);
+  bindShortcuts(keysBlocked);
   // Video window (src/features/video-window/): the same keys there.
   bindVideoWindow({
-    bindKeys: (win) => (bindShortcuts(SHORTCUTS, keysBlocked, win), bindFocus(win), watchKeys(win)),
+    bindKeys: (win) => (bindShortcuts(keysBlocked, win), bindFocus(win), watchKeys(win)),
   });
   dom.welcomeOpen.focus();
   // The welcome screen's entrance plays once (style.css), not again when a

@@ -43,6 +43,30 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: Custom shortcuts: your own keys, in Settings › Shortcuts
+
+- **What:** the second half of GitHub #6. A new Settings tab, **Shortcuts**, lists every shortcut in its group, with its keys as buttons:
+  - **Click a key, press the new one.** Esc stops waiting (Settings stays open); Tab moves on. A shortcut can have **two keys**: "+" adds the second, ✕ takes one away; one with none shows "No key".
+  - **A letter stays a letter** on any layout; other keys are kept by their place, with Ctrl (Cmd on a Mac) and Shift as held. Alt is the system's, as before.
+  - **A key another shortcut has:** the row asks "L is “Loop on / off”. Use it here instead?" Use it here moves it, and the other shortcut is left without it; Keep it there changes nothing. Each shortcut is separate: moving L doesn't move Shift+L.
+  - **Refused, with a message:** the standard shortcuts' keys (Open, Save, Save as, Undo, Redo, Esc: listed as "standard", the same in every app, and what a Mac's menu bar shows), and keys the system keeps (Tab; Ctrl with A, C, V, X, N, W, Q, H, M, comma or `` ` ``).
+  - **↺** puts one shortcut back; the tab's **Reset**, all of them.
+  - The new keys work at once, in the video window too, and every label follows: the shortcuts list, the tooltips, the hints.
+- **Why:** #6 asked for it too, and the owner chose how (2026-12-18): a Settings tab; all but the standard shortcuts; up to two keys; ask, then take; each shortcut separate; modifiers as before. And that it stays in its own modules, apart from the rest of the app.
+- **How:**
+  - **Kept** as a new settings section, `shortcuts`, with one field of a new type, `keys`: `{ [shortcut id]: bindings }`, only the shortcuts that differ from their usual keys. `cleanCustomKeys` (`src/core/key-bindings.js`) checks it, in the page and the main process alike. A shortcut whose entry is bad is dropped and gets its usual keys; the rest stay. Ids aren't checked there, so an unknown one is ignored when the keys are applied.
+  - **Applied** only by `src/features/custom-shortcuts.js`: `withCustomKeys` gives each changed shortcut a copy with its `bindings`; `fixed` entries keep theirs. The result goes to `useShortcutKeys` (`src/ui/key-layout.js`), again on every change of the setting. Key presses (`bindShortcuts`), the shortcuts dialog (`renderShortcutLegend`), the labels and the Settings tab all read that one table (`shortcutTable()`), so nothing else knows about custom keys.
+  - **The tab** (`src/ui/shortcut-editor.js`, the `keys` renderer in `src/ui/pref-fields.js`): while a button waits, a capture listener takes the next press, keeps it from the dialog (Esc would close it) and the button (Space would click it), and swallows its release.
+    - `recordedBinding` stores a Latin letter as `Key<letter>`, otherwise `event.code`.
+    - Refused, in order: `isReserved` (`CONFIG.shortcuts.reserved`), one of its own keys, a `fixed` shortcut's.
+    - The shortcut that has a key: `findConflict`, the same key and modifiers. Or the one the press would run (`matchShortcut`), for ? by its character.
+    - Clicking elsewhere stops waiting by redrawing only that button, so the click isn't lost.
+  - **In a text field** only presses with Ctrl held run a shortcut: by the press now, not the table's `ctrl`, since a Ctrl shortcut could be given a plain letter, which would then fire while typing a mark's name.
+  - A keyboard icon for the tab (`#i-keyboard` in `index.html`'s sprite).
+- **Where:** `src/features/custom-shortcuts.js` (new), `src/ui/shortcut-editor.js` (new), `src/core/key-bindings.js` (`keysOf`, `MAX_KEYS`, `sameKey`, `cleanCustomKeys`, `withCustomKeys`, `findConflict`, `isReserved`), `src/core/shortcut-match.js` (`keysOf` from there), `src/ui/key-layout.js` (`shortcutTable`), `src/ui/shortcuts.js` (`bindShortcuts(isBlocked, target)`, `renderShortcutLegend()`, text fields by the press; the header: `fixed`), `src/prefs/fields.js` (the `keys` type), `src/prefs/index.js` (the `shortcuts` section), `src/ui/pref-fields.js`, `src/config.js` (`shortcuts.reserved`), `src/app.js` (`fixed` on the standard shortcuts; `bindCustomShortcuts`; the file map), `index.html` (`#i-keyboard`), `style.css` ("Settings › Shortcuts"); `docs/glossary.md`, `README.md`, `AGENTS.md` (topic 26).
+- **Verified by:** `npm run check`; `npm run test:unit`, with new tests in `tests/unit/key-bindings.test.mjs` (the same key; applying, with the standard ones kept and unknown ids ignored; conflicts; reserved keys; cleaning stored keys) and `tests/unit/prefs.test.mjs` (the `keys` type); a new e2e topic, `tests/e2e/26-custom-shortcuts.cjs`, with real key presses: M → K (K marks, M doesn't, the tooltip and the list say K), L asked about then taken (Loop left without a key), Ctrl+S and Ctrl+C refused, Esc stops waiting with Settings still open, a second key, ↺ and Reset; `tests/e2e/13-settings.cjs` expects the new tab. The whole `npm test` passed (658 unit, 2 skipped; 931 e2e; 48 smoke), then, after the text-field change, `TB_TOPICS=03,08,14,26` (179, and the smoke test).
+  - **Not checked:** by hand in `npm start`; a Mac (the ⌘ keys recorded as Ctrl); a screen reader on the tab.
+
 ## 2026-12-18: Shortcuts on other keyboard layouts: letters by the letter, every key named as your keyboard prints it
 
 - **What:** the first half of GitHub #6 (custom shortcuts come next):

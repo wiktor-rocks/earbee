@@ -19,7 +19,7 @@
 //     shortcut the menu bar has too (`menuBar` on it) is left alone: the
 //     menu bar runs it, once (electron/app-menu.js).
 
-import { bindingsOf, onKey, sameModifiers } from "./key-bindings.js";
+import { keysOf, onKey, sameModifiers } from "./key-bindings.js";
 
 /**
  * @typedef {object} Matchable What matching needs of a shortcut (ui/shortcuts.js has the rest).
@@ -31,9 +31,6 @@ import { bindingsOf, onKey, sameModifiers } from "./key-bindings.js";
  * @property {boolean} [menuBar]
  * @property {Function} [up]
  */
-
-/** @param {Matchable} shortcut */
-const keysOf = (shortcut) => shortcut.bindings ?? bindingsOf(shortcut);
 
 /**
  * The shortcut `event` is, or undefined.

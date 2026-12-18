@@ -5,13 +5,20 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   bindingsOf,
+  cleanCustomKeys,
   comboText,
   fillKeyTemplate,
+  findConflict,
+  isReserved,
   keyLabel,
+  keysOf,
   letterOf,
   makeBinding,
   modifierLabels,
+  sameKey,
+  withCustomKeys,
 } from "../../src/core/key-bindings.js";
+import { CONFIG } from "../../src/config.js";
 
 /** A layout map as Chromium's getLayoutMap() gives it. @param {Record<string, string>} keys */
 const layoutOf = (keys) => new Map(Object.entries(keys));
@@ -113,5 +120,65 @@ describe("texts naming keys", () => {
 
   test("other brackets are left alone", () => {
     assert.equal(fill("Stop (and rewind) ({key:marks.point})"), "Stop (and rewind) (M)");
+  });
+});
+
+describe("the user's own keys", () => {
+  const TABLE = [
+    { id: "file.save", fixed: true, codes: ["KeyS"], ctrl: true },
+    { id: "loop.toggle", codes: ["KeyL"] },
+    { id: "loop.clear", codes: ["KeyL"], shift: true },
+    { id: "marks.point", codes: ["KeyM"] },
+    { id: "help", codes: ["Slash"], shift: true, char: "?" },
+  ];
+  const K = makeBinding("KeyK");
+
+  test("the same key: letter, place or character, and the same modifiers", () => {
+    assert.ok(sameKey(makeBinding("KeyL"), makeBinding("KeyL")));
+    assert.ok(!sameKey(makeBinding("KeyL"), makeBinding("KeyL", { shift: true })));
+    assert.ok(!sameKey(makeBinding("KeyL"), makeBinding("KeyL", { ctrl: true })));
+    assert.ok(!sameKey(makeBinding("BracketLeft"), makeBinding("BracketRight")));
+    assert.ok(sameKey(makeBinding("Slash", { char: "?" }), makeBinding("Minus", { shift: true, char: "?" })));
+  });
+
+  test("applied to the table, as copies; the standard ones keep theirs; unknown ids are ignored", () => {
+    const custom = { "marks.point": [K], "file.save": [K], "no.such": [K] };
+    const table = withCustomKeys(TABLE, custom);
+    assert.deepEqual(keysOf(table.find((s) => s.id === "marks.point")), [K]);
+    assert.deepEqual(keysOf(table.find((s) => s.id === "file.save")), [makeBinding("KeyS", { ctrl: true })]);
+    assert.equal(TABLE[3].bindings, undefined);
+    assert.equal(table.length, TABLE.length);
+  });
+
+  test("no key at all", () => {
+    const table = withCustomKeys(TABLE, { "loop.toggle": [] });
+    assert.deepEqual(keysOf(table[1]), []);
+  });
+
+  test("which other shortcut has a key", () => {
+    assert.equal(findConflict(TABLE, makeBinding("KeyL"), "marks.point")?.id, "loop.toggle");
+    assert.equal(findConflict(TABLE, makeBinding("KeyL", { shift: true }), "marks.point")?.id, "loop.clear");
+    assert.equal(findConflict(TABLE, makeBinding("KeyM"), "marks.point"), undefined); // its own
+    assert.equal(findConflict(TABLE, K), undefined);
+    assert.equal(findConflict(TABLE, makeBinding("KeyS", { ctrl: true }))?.id, "file.save");
+  });
+
+  test("keys the system keeps: copy and paste with Ctrl, Tab with anything", () => {
+    const reserved = CONFIG.shortcuts.reserved;
+    assert.ok(isReserved(makeBinding("KeyC", { ctrl: true }), reserved));
+    assert.ok(isReserved(makeBinding("KeyC", { ctrl: true, shift: true }), reserved));
+    assert.ok(!isReserved(makeBinding("KeyC"), reserved));
+    assert.ok(isReserved(makeBinding("Tab", { shift: true }), reserved));
+    assert.ok(!isReserved(K, reserved));
+  });
+
+  test("stored keys, cleaned: letters derived, extra fields dropped, at most two each", () => {
+    assert.deepEqual(cleanCustomKeys({ a: [{ code: "KeyK", letter: "x", ctrl: "yes", extra: 1 }] }), { a: [K] });
+    assert.deepEqual(cleanCustomKeys({ a: [K, K, K], b: [null], "": [K], c: [K] }), { c: [K] });
+    assert.deepEqual(cleanCustomKeys({ a: [{ code: "Slash", shift: true, char: "?" }] }), {
+      a: [makeBinding("Slash", { shift: true, char: "?" })],
+    });
+    assert.equal(cleanCustomKeys(null), undefined);
+    assert.equal(cleanCustomKeys([]), undefined);
   });
 });

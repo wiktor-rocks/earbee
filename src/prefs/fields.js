@@ -28,11 +28,17 @@
 //   folder   an absolute path, or null for the default. Only the main
 //            process sets one (its folder picker): the page can't send a
 //            path (`fromPage: false`).
+//   keys     the user's own keys for the shortcuts: { [shortcut id]:
+//            bindings }, only the shortcuts they changed
+//            (core/key-bindings.js's cleanCustomKeys checks it; a bad
+//            shortcut's entry is dropped, the rest kept). Its control is
+//            the whole Settings › Shortcuts list (ui/shortcut-editor.js)
 // Any field may have visibleWhen(values): shown only when it returns true;
 // and inDialog: false: kept like the others, but set elsewhere than the
 // Settings dialog (the beat click, in the beats menu).
 
 import { clamp } from "../core/format.js";
+import { cleanCustomKeys } from "../core/key-bindings.js";
 
 /**
  * @typedef {object} Option
@@ -43,7 +49,7 @@ import { clamp } from "../core/format.js";
  *
  * @typedef {object} Field
  * @property {string} key
- * @property {"choice" | "set" | "boolean" | "number" | "folder"} type
+ * @property {"choice" | "set" | "boolean" | "number" | "folder" | "keys"} type
  * @property {string} label
  * @property {string} [help]
  * @property {any} default
@@ -96,6 +102,15 @@ const TYPES = {
   folder: {
     normalize: (value) => (value === null || isAbsolutePath(value) ? value : INVALID),
     fromPage: false,
+  },
+  // The same object back when it's already clean, so a default checks
+  // against itself.
+  keys: {
+    normalize(value) {
+      const clean = cleanCustomKeys(value);
+      if (!clean) return INVALID;
+      return JSON.stringify(clean) === JSON.stringify(value) ? value : clean;
+    },
   },
 };
 

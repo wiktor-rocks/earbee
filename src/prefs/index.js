@@ -356,6 +356,24 @@ const advancedSection = defineSection({
   ],
 });
 
+// Settings › Shortcuts: the user's own keys for the shortcuts (GitHub #6).
+// Its one field is the whole list (ui/shortcut-editor.js), applied by
+// features/custom-shortcuts.js; its Reset puts every shortcut back.
+const shortcutsSection = defineSection({
+  id: "shortcuts",
+  title: "Shortcuts",
+  icon: "keyboard",
+  fields: [
+    {
+      key: "keys",
+      type: "keys",
+      label: "Keyboard shortcuts",
+      help: "Click a key to change it, then press the new one (Esc stops). Each shortcut can have two keys. The standard ones, the same in every app, stay as they are.",
+      default: {},
+    },
+  ],
+});
+
 /** @type {import("./fields.js").Section[]} */
 export const SECTIONS = [
   generalSection,
@@ -363,6 +381,7 @@ export const SECTIONS = [
   waveformSection,
   layoutSection,
   downloadsSection,
+  shortcutsSection,
   advancedSection,
 ];
 

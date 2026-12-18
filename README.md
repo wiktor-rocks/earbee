@@ -135,12 +135,14 @@ src/               The page (ES modules, no build step), in layers:
   context.js         settings, the track's marks, the shared components (`player`)
   ui/                dom.js, controls.js, shortcuts.js, key-layout.js (keys
                      named as the user's keyboard prints them), theme.js,
-                     prefs.js, pref-fields.js, menu.js (popover menus), storage.js
+                     prefs.js, pref-fields.js, shortcut-editor.js (Settings ›
+                     Shortcuts), menu.js (popover menus), storage.js
                      (browser storage), toast.js (notifications and their log)
   features/          playback.js (and the A–B loop), beats.js (finding the
                      beats, the beat click), marks.js, open-file.js,
                      download.js (and search), settings.js (and the theme
                      menu), file-menu.js, layout.js, big-video.js,
+                     custom-shortcuts.js (your own keys, applied),
                      project/ (index.js: save and open; sections.js: what is saved;
                      last-session.js: the last session, kept as you go),
                      video-window/ (the video in its own window; self-contained),

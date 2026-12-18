@@ -8,6 +8,7 @@
 import { isDefault, isVisible } from "../prefs/index.js";
 import { element, guarded } from "./dom.js";
 import { keyText } from "./key-layout.js";
+import { renderShortcutEditor } from "./shortcut-editor.js";
 
 /**
  * @typedef {import("../prefs/fields.js").Field} Field
@@ -41,6 +42,8 @@ let fieldCount = 0;
 
 /** @type {Record<string, (field: Field, actions: FieldActions, id: string) => Rendered>} */
 const RENDERERS = {
+  // The user's own keys for the shortcuts: the whole list (ui/shortcut-editor.js).
+  keys: (field, actions) => renderShortcutEditor(field, actions),
   // Radios: a list with swatches (themes), or a row of tiles (audio /
   // video, 720p / 1080p, Bars / Continuous…), each with its detail if any.
   choice(field, actions, id) {

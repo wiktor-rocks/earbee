@@ -1,0 +1,350 @@
+/* =====================================================================
+ * SETTINGS › SHORTCUTS
+ * The control for the user's own keys (a "keys" field, src/prefs): every
+ * shortcut, grouped as in the shortcuts dialog, with its keys.
+ *
+ *   - A key's button, clicked, waits for a key: the next press becomes
+ *     that key (Esc stops, Tab moves on). A shortcut has up to two keys
+ *     (MAX_KEYS); "+" adds the second, ✕ takes one away.
+ *   - A letter is kept as the letter, so it follows it on any layout;
+ *     other keys by their place, with Ctrl (Cmd on a Mac) and Shift as
+ *     held (core/key-bindings.js). Alt is the system's, as everywhere.
+ *   - The standard shortcuts (`fixed`: Open, Save, Undo, Esc…) are listed
+ *     but can't be changed, nor can their keys be taken; nor can a key the
+ *     system keeps (CONFIG.shortcuts.reserved: Tab, copy, paste…).
+ *   - A key another shortcut has: the row asks whether to take it. Yes
+ *     leaves the other shortcut without it.
+ *   - ↺ puts one shortcut back; the field's own Reset (ui/pref-fields.js),
+ *     all of them.
+ *
+ * Only the shortcuts that differ from their usual keys are stored. The
+ * table (with the keys in use) comes from ui/key-layout.js, which
+ * features/custom-shortcuts.js keeps current.
+ * ===================================================================== */
+
+import { CONFIG } from "../config.js";
+import {
+  bindingsOf,
+  findConflict,
+  isReserved,
+  makeBinding,
+  MAX_KEYS,
+  onKey,
+  sameKey,
+  sameModifiers,
+} from "../core/key-bindings.js";
+import { matchShortcut } from "../core/shortcut-match.js";
+import { element, guarded } from "./dom.js";
+import { bindingText, fillKeys, keysOf, onKeysChange, shortcutTable } from "./key-layout.js";
+
+/**
+ * @typedef {import("../core/key-bindings.js").Binding} Binding
+ * @typedef {import("./key-layout.js").KeyedShortcut} KeyedShortcut
+ * @typedef {import("./pref-fields.js").FieldActions} FieldActions
+ * @typedef {{ code: string, key: string, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean }} KeyPress
+ */
+
+const LATIN_LETTER = /^[a-z]$/i;
+// Keys that are only modifiers: a press waits for the key that goes with them.
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "OS", "CapsLock", "Fn", "NumLock"]);
+
+/**
+ * What a press becomes: a letter by its letter (its US place as the code,
+ * so the same key on an alphabet without Latin letters), any other key by
+ * its place.
+ * @param {KeyboardEvent} event
+ * @returns {Binding}
+ */
+export function recordedBinding(event) {
+  const held = { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
+  const code = LATIN_LETTER.test(event.key) ? `Key${event.key.toUpperCase()}` : event.code;
+  return makeBinding(code, held);
+}
+
+/**
+ * @param {import("../prefs/fields.js").Field} field
+ * @param {FieldActions} actions
+ */
+export function renderShortcutEditor(field, actions) {
+  const root = element("div", { className: "shortcut-editor" });
+  /** @type {Record<string, Binding[]>} */
+  let custom = {};
+  /** @type {{ id: string, slot: number } | null} */
+  let recording = null;
+  /**
+   * @type {{ id: string, text: string,
+   *   take?: { slot: number, binding: Binding, press: KeyPress, from: KeyedShortcut } } | null}
+   */
+  let note = null;
+  let swallowUp = ""; // the code whose release still belongs to a recorded press
+  let drawing = false;
+
+  const table = () => /** @type {KeyedShortcut[]} */ (shortcutTable()).filter((shortcut) => shortcut.id);
+  /** @param {string} id */
+  const byId = (id) => table().find((shortcut) => shortcut.id === id);
+  /** The shortcut's usual keys. @param {KeyedShortcut} shortcut */
+  const usual = (shortcut) => bindingsOf(shortcut);
+  /** The shortcut's keys now. @param {KeyedShortcut} shortcut */
+  const current = (shortcut) => keysOf(shortcut);
+  /** @param {KeyedShortcut} shortcut */
+  const changed = (shortcut) => JSON.stringify(current(shortcut)) !== JSON.stringify(usual(shortcut));
+  /** @param {KeyedShortcut} shortcut */
+  const nameOf = (shortcut) => fillKeys(shortcut.description ?? shortcut.id ?? "");
+
+  // Stores new keys for some shortcuts; one that's back to its usual keys
+  // isn't stored.
+  /** @param {[KeyedShortcut, Binding[]][]} changes */
+  function save(changes) {
+    const next = { ...custom };
+    for (const [shortcut, keys] of changes) {
+      if (JSON.stringify(keys) === JSON.stringify(usual(shortcut))) delete next[shortcut.id];
+      else next[shortcut.id] = keys;
+    }
+    return actions.set(next);
+  }
+
+  /** @param {KeyedShortcut} shortcut @param {number} slot @param {Binding} binding */
+  const withKey = (shortcut, slot, binding) => {
+    const keys = [...current(shortcut)];
+    keys.splice(slot, 1, binding);
+    return keys;
+  };
+
+  /** @param {string} id @param {string} text */
+  const say = (id, text) => {
+    note = { id, text };
+    draw();
+  };
+
+  // A recorded press: kept, refused, or asked about.
+  /** @param {KeyedShortcut} shortcut @param {number} slot @param {KeyboardEvent} event */
+  function choose(shortcut, slot, event) {
+    const binding = recordedBinding(event);
+    const text = bindingText(binding);
+    if (isReserved(binding, CONFIG.shortcuts.reserved))
+      return say(
+        shortcut.id,
+        `${text} is kept for the system (moving between controls, copy, paste, the window). Try another key.`,
+      );
+    if (current(shortcut).some((key, i) => i !== slot && sameKey(key, binding)))
+      return say(shortcut.id, `${text} is already one of its keys.`);
+    // The shortcut that has it: the same key, or the one the press would run (? on any key).
+    const ran = matchShortcut(table(), { ...pressOf(event), type: "keydown" });
+    const other = findConflict(table(), binding, shortcut.id) ?? (ran && ran.id !== shortcut.id ? ran : undefined);
+    if (other?.fixed) return say(shortcut.id, `${text} is “${nameOf(other)}”, which can't be changed.`);
+    if (other) {
+      const take = { slot, binding, press: pressOf(event), from: other };
+      note = { id: shortcut.id, text: `${text} is “${nameOf(other)}”. Use it here instead?`, take };
+      return draw();
+    }
+    note = null;
+    return save([[shortcut, withKey(shortcut, slot, binding)]]);
+  }
+
+  /** @param {KeyboardEvent} event */
+  const pressOf = (event) => ({
+    code: event.code,
+    key: event.key,
+    altKey: event.altKey,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    shiftKey: event.shiftKey,
+  });
+
+  // While a key button waits, the next press is for it, not for the
+  // dialog (Esc would close it) or the button (Space would click it).
+  root.addEventListener(
+    "keydown",
+    (event) => {
+      if (!recording || MODIFIERS.has(event.key)) return;
+      const { id, slot } = recording;
+      if (event.key === "Tab") return stopRecording(); // and Tab moves on
+      event.preventDefault();
+      event.stopPropagation();
+      swallowUp = event.code;
+      const shortcut = byId(id);
+      if (!shortcut || (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.shiftKey))
+        return stopRecording();
+      if (event.altKey || event.getModifierState("AltGraph"))
+        return say(id, "Alt is the system's: try the key without it, or with Ctrl or Shift.");
+      recording = null;
+      guarded(() => choose(shortcut, slot, event))();
+    },
+    { capture: true },
+  );
+  root.addEventListener(
+    "keyup",
+    (event) => {
+      if (event.code !== swallowUp) return;
+      swallowUp = "";
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { capture: true },
+  );
+
+  function stopRecording() {
+    if (!recording) return;
+    recording = null;
+    draw();
+  }
+
+  /** @param {KeyedShortcut} shortcut @param {number} slot */
+  function startRecording(shortcut, slot) {
+    recording = { id: shortcut.id, slot };
+    note = null;
+    draw();
+  }
+
+  /** One key's place: its button, and ✕ to take it away. @param {KeyedShortcut} shortcut @param {number} slot */
+  function keySlot(shortcut, slot) {
+    const keys = current(shortcut);
+    const binding = keys[slot];
+    const waiting = recording?.id === shortcut.id && recording.slot === slot;
+    const label = waiting ? "Press a key…" : binding ? bindingText(binding) : slot === 0 ? "No key" : "+";
+    const button = element("button", { type: "button", className: "shortcut-key" }, label);
+    const place = element("span", { className: "shortcut-slot" }, button);
+    button.dataset.id = shortcut.id;
+    button.dataset.slot = String(slot);
+    button.classList.toggle("waiting", waiting);
+    button.classList.toggle("empty", !binding);
+    button.setAttribute("aria-pressed", String(waiting));
+    button.ariaLabel = waiting
+      ? `${nameOf(shortcut)}: press the new key`
+      : binding
+        ? `${nameOf(shortcut)}: ${label}, click to change`
+        : `${nameOf(shortcut)}: add a key`;
+    button.addEventListener("click", () => (waiting ? stopRecording() : startRecording(shortcut, slot)));
+    // Clicking elsewhere stops waiting. Only this button is redrawn: a
+    // whole redraw would swallow the click on another one.
+    button.addEventListener("blur", () => {
+      if (drawing || recording?.id !== shortcut.id || recording.slot !== slot) return;
+      recording = null;
+      place.replaceWith(keySlot(shortcut, slot));
+    });
+    if (!binding || waiting) return place;
+    const remove = element(
+      "button",
+      { type: "button", className: "shortcut-key-remove", ariaLabel: `Remove ${label}` },
+      "✕",
+    );
+    remove.title = `Remove ${label}`;
+    remove.addEventListener(
+      "click",
+      guarded(() => {
+        note = null;
+        const rest = keys.filter((_, i) => i !== slot);
+        return save([[shortcut, rest]]);
+      }),
+    );
+    place.append(remove);
+    return place;
+  }
+
+  /** @param {KeyedShortcut} shortcut */
+  function row(shortcut) {
+    const keys = current(shortcut);
+    const cells = element("span", { className: "shortcut-keys" });
+    if (shortcut.fixed) {
+      const fixed = element("span", { className: "shortcut-fixed" });
+      fixed.append(...keys.map((binding) => element("kbd", {}, bindingText(binding))));
+      fixed.append(element("span", { className: "shortcut-standard", title: "The same in every app" }, "standard"));
+      cells.append(fixed);
+    } else {
+      const slots = Math.min(MAX_KEYS, keys.length + 1);
+      for (let slot = 0; slot < Math.max(1, slots); slot++) cells.append(keySlot(shortcut, slot));
+    }
+    const reset = element(
+      "button",
+      { type: "button", className: "small shortcut-reset", title: "Back to its usual keys" },
+      "↺",
+    );
+    reset.ariaLabel = `${nameOf(shortcut)}: back to its usual keys`;
+    reset.hidden = shortcut.fixed || !changed(shortcut);
+    reset.addEventListener(
+      "click",
+      guarded(() => {
+        note = null;
+        return save([[shortcut, usual(shortcut)]]);
+      }),
+    );
+    const item = element(
+      "li",
+      { className: "shortcut-edit-row" },
+      element("span", { className: "shortcut-name" }, nameOf(shortcut)),
+      cells,
+      reset,
+    );
+    item.dataset.id = shortcut.id;
+    if (note?.id === shortcut.id) item.append(noteOf(shortcut));
+    return item;
+  }
+
+  // A row's message, or its question about a key another shortcut has.
+  /** @param {KeyedShortcut} shortcut */
+  function noteOf(shortcut) {
+    const text = element("p", { className: "shortcut-note", role: "status" }, note.text);
+    const take = note.take;
+    if (!take) return text;
+    const yes = element("button", { type: "button", className: "small primary" }, "Use it here");
+    const no = element("button", { type: "button", className: "small" }, "Keep it there");
+    yes.addEventListener(
+      "click",
+      guarded(() => {
+        note = null;
+        // What it loses: the same key, and whatever key the press ran there.
+        const held = { ctrl: take.press.ctrlKey || take.press.metaKey, shift: take.press.shiftKey };
+        const theirs = current(take.from).filter(
+          (key) => !sameKey(key, take.binding) && !(onKey(key, take.press) && sameModifiers(key, held)),
+        );
+        return save([
+          [take.from, theirs],
+          [shortcut, withKey(shortcut, take.slot, take.binding)],
+        ]);
+      }),
+    );
+    no.addEventListener("click", () => {
+      note = null;
+      draw();
+    });
+    text.append(" ", yes, " ", no);
+    queueMicrotask(() => yes.focus());
+    return text;
+  }
+
+  function draw() {
+    // Where the focus was, to give it back to the same button once redrawn.
+    const focused = /** @type {HTMLElement | null} */ (
+      root.contains(document.activeElement) ? document.activeElement : null
+    );
+    const again = focused?.dataset.id ? `[data-id="${focused.dataset.id}"][data-slot="${focused.dataset.slot}"]` : "";
+    drawing = true;
+    const groups = new Map();
+    root.replaceChildren();
+    for (const shortcut of table()) {
+      if (!groups.has(shortcut.group)) {
+        const list = element("ul", { className: "shortcut-edit-list" });
+        groups.set(shortcut.group, list);
+        root.append(element("section", { className: "shortcut-edit-group" }, element("h3", {}, shortcut.group), list));
+      }
+      groups.get(shortcut.group).append(row(shortcut));
+    }
+    const target = recording
+      ? root.querySelector(`[data-id="${recording.id}"][data-slot="${recording.slot}"]`)
+      : again
+        ? root.querySelector(again)
+        : null;
+    /** @type {HTMLElement | null} */ (target)?.focus();
+    drawing = false;
+  }
+
+  onKeysChange(draw);
+  return {
+    element: root,
+    /** @param {Record<string, any>} values */
+    update(values) {
+      custom = values[field.key] ?? {};
+      draw();
+    },
+  };
+}

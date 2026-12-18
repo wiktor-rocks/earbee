@@ -11,8 +11,13 @@
  * something the map didn't expect (the layout was switched meanwhile);
  * every label follows.
  *
- *   useShortcutKeys(table)   the shortcuts whose keys are named (app.js's
- *                            SHORTCUTS); again when their keys change
+ *   useShortcutKeys(table)   the shortcuts and their current keys (app.js's
+ *                            SHORTCUTS, with the user's own keys applied by
+ *                            features/custom-shortcuts.js); again whenever
+ *                            those keys change
+ *   shortcutTable()          that table: what key presses are matched
+ *                            against (ui/shortcuts.js) and what the
+ *                            shortcuts dialog and Settings › Shortcuts list
  *   watchKeys(win)           fills the labels in a window's page and
  *                            keeps them current (the main window, the
  *                            video window)
@@ -29,14 +34,20 @@
  * becomes "B", or "no key". <id> is the shortcut's `id` in SHORTCUTS.
  * ===================================================================== */
 
-import { bindingsOf, comboText, fillKeyTemplate } from "../core/key-bindings.js";
+import { comboText, fillKeyTemplate, keysOf } from "../core/key-bindings.js";
 
 /** @typedef {import("../core/key-bindings.js").Binding} Binding */
 
 /** Whether this is a Mac: its labels use ⌘ and ⇧. */
 export const isMac = /Macintosh/.test(navigator.userAgent);
 
-/** @type {Map<string, { codes: string[], bindings?: Binding[] }>} */
+/**
+ * @typedef {{ id?: string, group?: string, description?: string, fixed?: boolean, codes: string[],
+ *   ctrl?: boolean, shift?: boolean, char?: string, bindings?: Binding[] }} KeyedShortcut
+ */
+/** @type {any[]} */
+let table = [];
+/** @type {Map<string, KeyedShortcut>} */
 let shortcutsById = new Map();
 /** @type {import("../core/key-bindings.js").LayoutMap | undefined} */
 let layout;
@@ -45,8 +56,7 @@ const listeners = new Set();
 /** @type {Set<Document>} */
 const documents = new Set();
 
-/** The shortcut's keys. @param {{ codes: string[], bindings?: Binding[] }} shortcut */
-export const keysOf = (shortcut) => shortcut.bindings ?? bindingsOf(shortcut);
+export { keysOf };
 
 /** One binding as text, in the user's layout and the platform's way. @param {Binding} binding */
 export const bindingText = (binding) => comboText(binding, layout, { mac: isMac });
@@ -104,12 +114,20 @@ function refresh() {
 
 /**
  * The shortcuts whose keys are named; again whenever their keys change.
- * @param {{ id?: string, codes: string[], bindings?: Binding[] }[]} table
+ * @param {KeyedShortcut[]} shortcuts
  */
-export function useShortcutKeys(table) {
-  shortcutsById = new Map(table.filter((shortcut) => shortcut.id).map((shortcut) => [shortcut.id, shortcut]));
+export function useShortcutKeys(shortcuts) {
+  table = shortcuts;
+  shortcutsById = new Map(shortcuts.filter((shortcut) => shortcut.id).map((shortcut) => [shortcut.id, shortcut]));
   refresh();
 }
+
+/**
+ * The shortcuts with their current keys (the table useShortcutKeys was last given).
+ * @template T
+ * @returns {T[]}
+ */
+export const shortcutTable = () => table;
 
 /* ---------- Reading the layout ---------- */
 

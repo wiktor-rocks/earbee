@@ -65,6 +65,7 @@ const TOPICS = [
   "23-last-session.cjs", // The last session (src/features/project/last-session.js)
   "24-autosave.cjs", // Save projects automatically (features/project/index.js)
   "25-tuning.cjs", // Tuning (src/features/tuning.js)
+  "26-custom-shortcuts.cjs", // Custom shortcuts (src/features/custom-shortcuts.js)
 ];
 
 prepare();

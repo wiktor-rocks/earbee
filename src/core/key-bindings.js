@@ -61,6 +61,14 @@ export const bindingsOf = (shortcut) =>
   shortcut.codes.map((code) => makeBinding(code, { ctrl: shortcut.ctrl, shift: shortcut.shift, char: shortcut.char }));
 
 /**
+ * A shortcut's keys: the user's own (`bindings`, custom shortcuts), or
+ * those of its `codes`.
+ * @param {{ codes: string[], ctrl?: boolean, shift?: boolean, char?: string, bindings?: Binding[] }} shortcut
+ * @returns {Binding[]}
+ */
+export const keysOf = (shortcut) => shortcut.bindings ?? bindingsOf(shortcut);
+
+/**
  * Whether a press is on the binding's key (modifiers aside).
  * @param {Binding} binding
  * @param {KeyPress} press
@@ -195,3 +203,94 @@ export const fillKeyTemplate = (template, keyText) =>
       return text ? ` (${text})` : "";
     })
     .replace(/\{key:([\w.-]+)\}/g, (_, id) => keyText(id) || "no key");
+
+/* ---------- The user's own keys (custom shortcuts) ---------- */
+
+// How many keys one shortcut can have.
+export const MAX_KEYS = 2;
+
+const SHORTCUT_ID = /^[a-z][\w.-]{0,63}$/i;
+const CODE = /^[A-Za-z0-9]{1,32}$/;
+
+/** What a binding's key is, modifiers aside: its letter, character or place. @param {Binding} binding */
+const keyName = (binding) =>
+  binding.char ? `char:${binding.char}` : binding.letter ? `letter:${binding.letter}` : `code:${binding.code}`;
+
+/**
+ * Whether two bindings are the same key with the same modifiers.
+ * @param {Binding} a
+ * @param {Binding} b
+ */
+export const sameKey = (a, b) =>
+  keyName(a) === keyName(b) &&
+  Boolean(a.ctrl) === Boolean(b.ctrl) &&
+  (Boolean(a.char) || Boolean(a.shift) === Boolean(b.shift));
+
+/** A stored binding, cleaned up, or undefined. @param {any} value @returns {Binding | undefined} */
+function cleanBinding(value) {
+  if (!value || typeof value !== "object" || typeof value.code !== "string" || !CODE.test(value.code)) return undefined;
+  const char =
+    typeof value.char === "string" && [...value.char].length === 1 && value.char.trim() ? value.char : undefined;
+  return makeBinding(value.code, { ctrl: value.ctrl === true, shift: value.shift === true, char });
+}
+
+/**
+ * The user's own keys as stored (Settings › Shortcuts, prefs.json), cleaned
+ * up: { [shortcut id]: Binding[] }, at most MAX_KEYS each (none: the
+ * shortcut has no key). A shortcut whose keys are bad is dropped, so it
+ * has its usual keys; the rest stay. Undefined if it isn't an object at all.
+ * Which ids exist isn't known here: an unknown one is ignored when applied.
+ * @param {unknown} value
+ * @returns {Record<string, Binding[]> | undefined}
+ */
+export function cleanCustomKeys(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  /** @type {Record<string, Binding[]>} */
+  const clean = {};
+  for (const [id, list] of Object.entries(value).slice(0, 500)) {
+    if (!SHORTCUT_ID.test(id) || !Array.isArray(list) || list.length > MAX_KEYS) continue;
+    const bindings = list.map(cleanBinding);
+    if (bindings.every(Boolean)) clean[id] = /** @type {Binding[]} */ (bindings);
+  }
+  return clean;
+}
+
+/**
+ * The table with the user's own keys: an entry they changed gets them as
+ * its `bindings` (a copy of the entry; the table isn't changed). A `fixed`
+ * entry (Open, Save, Undo…) keeps its keys whatever is stored.
+ * @template {{ id?: string, fixed?: boolean }} T
+ * @param {T[]} table
+ * @param {Record<string, Binding[]>} custom
+ * @returns {(T & { bindings?: Binding[] })[]}
+ */
+export const withCustomKeys = (table, custom) =>
+  table.map((shortcut) =>
+    shortcut.id && !shortcut.fixed && Object.hasOwn(custom, shortcut.id)
+      ? { ...shortcut, bindings: custom[shortcut.id] }
+      : shortcut,
+  );
+
+/**
+ * The other shortcut that already has this key, or undefined.
+ * @template {{ id?: string, codes: string[], bindings?: Binding[] }} T
+ * @param {T[]} table
+ * @param {Binding} binding
+ * @param {string} [exceptId] The shortcut being changed.
+ * @returns {T | undefined}
+ */
+export const findConflict = (table, binding, exceptId) =>
+  table.find((shortcut) => shortcut.id !== exceptId && keysOf(shortcut).some((other) => sameKey(other, binding)));
+
+/**
+ * Whether a key is kept for the system (CONFIG.shortcuts.reserved): an
+ * entry is a code and, if given, whether Ctrl is held; Shift doesn't matter.
+ * @param {Binding} binding
+ * @param {{ code: string, ctrl?: boolean }[]} reserved
+ */
+export const isReserved = (binding, reserved) =>
+  reserved.some(
+    (entry) =>
+      (binding.letter ? letterOf(entry.code) === binding.letter : entry.code === binding.code) &&
+      (entry.ctrl === undefined || entry.ctrl === Boolean(binding.ctrl)),
+  );

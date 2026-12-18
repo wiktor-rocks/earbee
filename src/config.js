@@ -313,6 +313,27 @@ export const CONFIG = {
   // how many past searches it keeps (the oldest go).
   search: { historyMax: 20 },
 
+  // Custom shortcuts (Settings › Shortcuts, ui/shortcut-editor.js): keys a
+  // user's own shortcut may not take, as the system, a text field or a
+  // Mac's menu bar has them. `ctrl`: only with Ctrl (Cmd on a Mac) held;
+  // left out, with or without. Shift doesn't matter.
+  shortcuts: {
+    reserved: [
+      { code: "Tab" }, // moving between the controls
+      { code: "KeyA", ctrl: true }, // select all
+      { code: "KeyC", ctrl: true }, // copy
+      { code: "KeyV", ctrl: true }, // paste
+      { code: "KeyX", ctrl: true }, // cut
+      { code: "KeyN", ctrl: true }, // a Mac's File › New Window
+      { code: "KeyW", ctrl: true }, // close the window
+      { code: "KeyQ", ctrl: true }, // quit
+      { code: "KeyH", ctrl: true }, // a Mac: hide EarBee
+      { code: "KeyM", ctrl: true }, // a Mac: minimise
+      { code: "Comma", ctrl: true }, // a Mac's Settings…
+      { code: "Backquote", ctrl: true }, // a Mac: the next window
+    ],
+  },
+
   // Stems (src/features/stems/): the open song split into its instruments
   // by the stem model (electron/stems/). Off, none of it loads: no section
   // in the panel, nothing asked of the main process.

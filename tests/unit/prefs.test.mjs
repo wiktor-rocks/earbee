@@ -269,3 +269,32 @@ describe("the waveform section", () => {
     );
   });
 });
+
+describe("a keys field (the user's own shortcut keys)", () => {
+  const field = { key: "keys", type: "keys", label: "Keys", default: {} };
+  const section = defineSection({ id: "withKeys", title: "", fields: [field] });
+  const K = { code: "KeyK", letter: "k", ctrl: false, shift: false };
+
+  test("keeps good shortcuts, drops bad ones one by one", () => {
+    const stored = {
+      "marks.point": [{ code: "KeyK" }],
+      "loop.toggle": [],
+      "too.many": [{ code: "KeyA" }, { code: "KeyB" }, { code: "KeyC" }],
+      "bad.code": [{ code: "Key K" }],
+      "bad.list": "KeyK",
+    };
+    assert.deepEqual(normalizeSection(section, { keys: stored }).keys, { "marks.point": [K], "loop.toggle": [] });
+  });
+
+  test("not an object at all: the default", () => {
+    assert.deepEqual(normalizeSection(section, { keys: [K] }).keys, {});
+    assert.deepEqual(normalizeSection(section, { keys: "K" }).keys, {});
+  });
+
+  test("set from the page, and back to the default", () => {
+    const values = setValue(section, { keys: {} }, "keys", { "marks.point": [K] }, { fromPage: true });
+    assert.deepEqual(values.keys, { "marks.point": [K] });
+    assert.deepEqual(resetValue(section, values, "keys").keys, {});
+    assert.equal(isDefault(field, {}), true);
+  });
+});

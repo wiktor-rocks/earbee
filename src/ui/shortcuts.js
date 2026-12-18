@@ -4,12 +4,16 @@
  * which knows the actions; the shortcuts dialog (the ? button or key)
  * lists it, by group.
  *
- *   id      a name that stays (key labels and, later, the user's own keys
- *           find it by this): "loop.toggle", "marks.point"
+ *   id      a name that stays (key labels and the user's own keys find it
+ *           by this): "loop.toggle", "marks.point"
+ *   fixed   true if the user can't change its keys (Settings › Shortcuts):
+ *           the standard ones, the same in every app (optional)
  *   group   the heading it's listed under ("Playback", "Marks", …)
  *   codes   KeyboardEvent.code values, as a US keyboard has them. A letter
  *           (KeyA … KeyZ) goes by the letter printed on the key, any other
- *           key by its place (core/key-bindings.js says how, per layout)
+ *           key by its place (core/key-bindings.js says how, per layout).
+ *           Its usual keys: the user's own replace them (Settings › Shortcuts,
+ *           features/custom-shortcuts.js)
  *   char    the character it goes by instead, wherever the layout has it:
  *           "?" (optional)
  *   ctrl    true if the shortcut is Ctrl (Cmd on a Mac) + the key (optional);
@@ -35,11 +39,12 @@ import { hasAudio } from "../context.js";
 import { keyLabel, modifierLabels } from "../core/key-bindings.js";
 import { matchShortcut } from "../core/shortcut-match.js";
 import { dom, element, guarded } from "./dom.js";
-import { bindingText, currentLayout, fillKeys, isMac, keysOf, onKeysChange } from "./key-layout.js";
+import { bindingText, currentLayout, fillKeys, isMac, keysOf, onKeysChange, shortcutTable } from "./key-layout.js";
 
 /**
  * @typedef {object} Shortcut
  * @property {string} [id]
+ * @property {boolean} [fixed]
  * @property {string} group
  * @property {string[]} codes
  * @property {string} [char]
@@ -83,13 +88,12 @@ const isEnterForControl = (event) =>
   event.target.closest(ACTIVATED_BY_ENTER) !== null;
 
 /**
- * @param {Shortcut[]} shortcuts
  * @param {() => boolean} isBlocked
  * @param {KeyboardEvent} event
  * @param {Element | null} clickedElement
  * @param {Map<string, Shortcut>} held The shortcuts with a release handler whose key is down, by code.
  */
-function handleShortcutKey(shortcuts, isBlocked, event, clickedElement, held) {
+function handleShortcutKey(isBlocked, event, clickedElement, held) {
   // A release goes to the shortcut its press started: a letter's place
   // isn't the table's on every layout (Z is in Y's place on a German
   // keyboard), and Shift pressed in between changes what the key types.
@@ -99,8 +103,11 @@ function handleShortcutKey(shortcuts, isBlocked, event, clickedElement, held) {
   if (event.code.startsWith("Arrow") && isKeyboardFocusedSlider(event.target, clickedElement)) return;
   if (isEnterForControl(event)) return;
 
-  const shortcut = started ?? matchShortcut(shortcuts, event, { menuBar });
-  if (!shortcut || (isTextField(event.target) && !(shortcut.ctrl && shortcut.inTextFields !== false))) return;
+  const shortcut = started ?? matchShortcut(/** @type {Shortcut[]} */ (shortcutTable()), event, { menuBar });
+  // In a text field only Ctrl shortcuts work: by the press, since the
+  // user's own keys may differ from the table's (Settings › Shortcuts).
+  const withCtrl = event.ctrlKey || event.metaKey;
+  if (!shortcut || (isTextField(event.target) && !(withCtrl && shortcut.inTextFields !== false))) return;
 
   // Also stops e.g. Space from clicking a focused button.
   event.preventDefault();
@@ -135,14 +142,13 @@ function keycaps(shortcut) {
 }
 
 // The list in the shortcuts dialog: one section per group, in the order
-// the groups first appear in the table. Drawn again whenever the keys'
-// labels change (another layout).
-/** @param {Shortcut[]} shortcuts */
-export function renderShortcutLegend(shortcuts) {
+// the groups first appear in the table (ui/key-layout.js's, with the
+// user's own keys). Drawn again whenever the keys or their labels change.
+export function renderShortcutLegend() {
   const draw = () => {
     const lists = new Map();
     dom.shortcutList.replaceChildren();
-    for (const shortcut of shortcuts) {
+    for (const shortcut of /** @type {Shortcut[]} */ (shortcutTable())) {
       if (!lists.has(shortcut.group)) {
         const list = element("ul", { className: "shortcut-list" });
         lists.set(shortcut.group, list);
@@ -158,15 +164,15 @@ export function renderShortcutLegend(shortcuts) {
 }
 
 /**
- * Starts listening for `shortcuts`; while isBlocked() is true, keys are left alone.
- * @param {Shortcut[]} shortcuts
+ * Starts listening for the shortcuts (ui/key-layout.js's table, with the
+ * user's own keys); while isBlocked() is true, keys are left alone.
  * @param {() => boolean} isBlocked
  * @param {Window} [target] The window whose keys these are (another same-origin window can share them).
  */
-export function bindShortcuts(shortcuts, isBlocked, target = window) {
+export function bindShortcuts(isBlocked, target = window) {
   let clickedElement = null; // last element pressed with the pointer here; Tab clears it
   const held = new Map(); // this window's keys held down for a shortcut with a release handler
-  const handle = (event) => handleShortcutKey(shortcuts, isBlocked, event, clickedElement, held);
+  const handle = (event) => handleShortcutKey(isBlocked, event, clickedElement, held);
   target.addEventListener("pointerdown", (event) => (clickedElement = event.target), { capture: true });
   target.addEventListener("keydown", (event) => event.key === "Tab" && (clickedElement = null), { capture: true });
   target.addEventListener("keydown", handle);
