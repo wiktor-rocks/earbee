@@ -386,38 +386,43 @@ kbd {
 
 /* ---------- Welcome screen ---------- */
 
-/* The bee, the title and the card always sit in the same place (a quarter
-   of the room left above them, the rest below), whether or not there
-   are recent files: those scroll in the room below (.welcome-below). Only
-   a window too short for the card itself scrolls the whole screen. */
+/* Two parts side by side: on the left, a panel with the last session and
+   the recent files (.welcome-side), as tall as the window and scrolling by
+   itself; in the rest, the bee, the title and the card, centred
+   (.welcome-main). With nothing to list there's no panel, and they're
+   centred in the whole window. Only a window too short for the card
+   itself scrolls the right part. */
 .welcome {
   display: flex;
-  justify-content: center;
   height: 100vh;
+  background: var(--bg);
+}
+
+.welcome-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
   overflow-y: auto;
-  padding: 32px 16px;
+  padding: 32px 24px;
   /* A soft, static glow behind the logo, like the logo's own. */
-  background: radial-gradient(circle at 50% 30%, var(--screen-glow), transparent 40%) var(--bg);
+  background: radial-gradient(circle at 50% 34%, var(--screen-glow), transparent 40%) var(--bg);
 }
 
 .welcome-content {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: min(640px, 100%);
-  height: 100%;
+  width: min(540px, 100%);
+  margin: auto 0; /* centred, but scrolled to rather than cut in a short window */
   text-align: center;
-}
-
-.welcome-content::before {
-  content: "";
-  flex: 1 1 0;
 }
 
 /* The bee, on the welcome and loading screens. */
 .welcome-logo {
-  width: 150px;
-  height: 150px;
+  width: 112px;
+  height: 112px;
   object-fit: contain;
   filter: drop-shadow(0 0 18px var(--aura-shadow));
 }
@@ -460,6 +465,10 @@ kbd {
   animation-delay: 180ms !important;
 }
 
+.welcome:not(.settled) .welcome-side {
+  animation: rise-in 420ms ease-out 180ms both !important;
+}
+
 @keyframes rise-in {
   from {
     opacity: 0;
@@ -494,9 +503,9 @@ kbd {
 }
 
 .welcome-title {
-  margin: 10px 0 32px;
+  margin: 8px 0 24px;
   font-family: var(--display);
-  font-size: 48px;
+  font-size: 38px;
   font-weight: 400;
   line-height: 1.1;
 }
@@ -511,9 +520,9 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  padding: 32px 24px 26px;
+  padding: 24px 20px 20px;
   border: 2px dashed var(--border);
   border-radius: 16px;
   background: var(--surface);
@@ -603,8 +612,8 @@ body[data-drop-kind="file"] .drop-kind-file {
 }
 
 .welcome-drop-prompt {
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 6px;
+  font-size: 13px;
 }
 
 .welcome-actions {
@@ -615,8 +624,8 @@ body[data-drop-kind="file"] .drop-kind-file {
 }
 
 .welcome-open {
-  padding: 12px 28px;
-  font-size: 16px;
+  padding: 10px 20px;
+  font-size: 14px;
 }
 
 .welcome-hint,
@@ -627,8 +636,8 @@ body[data-drop-kind="file"] .drop-kind-file {
 
 /* A little air under the buttons, on top of the card's gap. */
 .welcome-hint {
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 6px;
+  font-size: 13px;
 }
 
 body.dragging .welcome-hint {
@@ -649,11 +658,11 @@ body.dragging .welcome-hint {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 6px;
+  margin-top: 4px;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 11.5px;
   letter-spacing: 0.02em;
 }
 
@@ -661,7 +670,7 @@ body.dragging .welcome-hint {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border: 1px solid var(--hairline);
   border-radius: 999px;
   background: var(--surface-2);
@@ -678,36 +687,59 @@ body.dragging .welcome-hint {
   color: var(--accent);
 }
 
-/* Under the card: the last session and the recent files, in the room
-   left, scrolling by themselves when they don't fit. Their ends fade, so
-   a row cut by the edge reads as "more this way"; the padding at the
-   bottom keeps the last row clear of the fade once scrolled to. */
-.welcome-below {
-  flex: 3 1 0;
+/* The panel on the left: wide, so long names show in full (the bee, the
+   title and the card are a size smaller for it), the player's surface, a
+   hairline at its edge. Its head: "Recent" and Clear recent files. Gone
+   when neither the last session nor the recent files show. */
+.welcome-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(300px, 38vw, 560px);
   min-height: 0;
-  width: 100%;
-  margin-top: 20px; /* clear of the drop zone's dashed border, scrolled or not */
+  border-right: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.welcome-side:not(:has(.welcome-recent:not([hidden]))) {
+  display: none;
+}
+
+.welcome-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 16px 12px 4px 20px;
+}
+
+/* Its lists, under the head, scrolling by themselves when they don't fit.
+   Their ends fade, so a row cut by the edge reads as "more this way"; the
+   padding keeps the first and last rows clear of the fades until
+   scrolled. */
+.welcome-side-lists {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  padding: 16px 4px 24px; /* the fades' heights: nothing sits under them until scrolled */
-  scroll-padding: 16px 0 24px; /* a row the keyboard reaches stays out of the fades */
-  mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 24px), transparent);
+  padding: 12px 10px 24px; /* the fades' heights: nothing sits under them until scrolled */
+  scroll-padding: 12px 0 24px; /* a row the keyboard reaches stays out of the fades */
+  mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 24px), transparent);
 }
 
-/* The recent files (src/features/recent.js), under the card: two lists side
-   by side, or one under the other when they don't fit. */
-.welcome-recent {
-  width: 100%;
-}
-
+/* The recent files (src/features/recent.js): the projects, then the files,
+   one list under the other, as wide as the panel: a long name is cut short
+   (its whole name is in the row's tooltip), never widening the list. */
 .welcome-recent-lists {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  text-align: left;
 }
 
-.recent-list h2 {
+.recent-list h3 {
   margin: 0 0 6px 10px;
   color: var(--muted);
   font: 500 13px/1.4 var(--sans);
@@ -788,7 +820,6 @@ body.dragging .welcome-hint {
 }
 
 .welcome-recent-clear {
-  margin-top: 10px;
   padding: 4px 10px;
   border-color: transparent;
   background: transparent;
@@ -803,21 +834,29 @@ body.dragging .welcome-hint {
 }
 
 /* The last session's offer (src/features/project/last-session.js), above
-   the recent files, in the same rows; the recent files then come closer. */
-.welcome-session {
-  text-align: left;
+   the recent files, in the same rows; tinted with the accent, so the way
+   back to where you were stands out. */
+.welcome-session .recent-open {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
-.welcome-session:not([hidden]) + .welcome-recent {
-  margin-top: 20px;
+.welcome-session li:hover .recent-open,
+.welcome-session .recent-open:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-/* In a short window, a smaller bee leaves more room for the lists (with or
-   without them, so the card doesn't move when they come or go). */
+.welcome-session .recent-icon {
+  color: var(--accent);
+}
+
+/* In a short window, a smaller bee, so the card still fits without
+   scrolling. */
 @media (max-height: 719px) {
   .welcome .welcome-logo {
-    width: 96px;
-    height: 96px;
+    width: 80px;
+    height: 80px;
   }
 }
 
@@ -2132,6 +2171,7 @@ body.dragging .welcome-hint {
   html .loader span,
   html .logo-aura.pulsing::before,
   html .welcome:not(.settled) .welcome-content > *,
+  html .welcome:not(.settled) .welcome-side,
   html .welcome .welcome-logo,
   html .welcome .logo-aura::before,
   html body.dragging .drop-ring rect,

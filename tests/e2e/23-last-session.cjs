@@ -118,6 +118,12 @@ module.exports = async function (h) {
     offered?.name === "first.wav" && /^today \d\d:\d\d · unsaved changes$/.test(offered.detail),
     JSON.stringify(offered),
   );
+  check(
+    "…first in the panel on the left",
+    await js(
+      `document.querySelector(".welcome-side").checkVisibility() && document.querySelector(".welcome-side-lists").firstElementChild === welcomeSession`,
+    ),
+  );
   await shot("last-session-offer.png");
   await reopen();
   const after = await state();

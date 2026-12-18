@@ -1,6 +1,6 @@
 // Recent files: the projects and the songs or videos opened lately, in two
-// lists, on the welcome screen and in the File menu (File › Open recent, a
-// side menu). One click opens an entry, through the same steps as opening a
+// lists, in the welcome screen's panel on the left and in the File menu
+// (File › Open recent, a side menu). One click opens an entry, through the same steps as opening a
 // file (openRecent, in features/project/), so unsaved changes are asked about first.
 //
 // The lists themselves are the main process's (electron/recent-files.js). It
@@ -32,7 +32,7 @@ const iconOf = (/** @type {RecentEntry} */ entry, /** @type {boolean} */ isProje
 const separatorIn = (/** @type {string} */ folder) => (folder.includes("\\") ? "\\" : "/");
 
 // The folder as a row shows it: its last two names, the part you'd
-// recognise. The row's tooltip has the full path (fullPath).
+// recognise. The row's tooltip has it whole (nameAndFolder).
 function shortFolder(/** @type {string} */ folder) {
   const separator = separatorIn(folder);
   const names = folder.split(separator).filter(Boolean);
@@ -45,6 +45,11 @@ function fullPath(/** @type {RecentEntry} */ { folder, name }) {
   const separator = separatorIn(folder);
   return folder.endsWith(separator) ? `${folder}${name}` : `${folder}${separator}${name}`;
 }
+
+// The welcome screen's tooltip: the whole name first, since a row cuts a
+// long one short to fit the panel (as wide as the window allows), then the
+// whole folder under it.
+const nameAndFolder = (/** @type {RecentEntry} */ { folder, name }) => `${name}\n${folder}`;
 
 // Opening one that has gone takes it off the list, and says so: the focus
 // goes back to where the keyboard can go on from, not nowhere.
@@ -72,7 +77,7 @@ async function remove(/** @type {string} */ id, /** @type {Element} */ button) {
 function welcomeRow(/** @type {RecentEntry} */ entry, /** @type {boolean} */ isProject) {
   const choose = element(
     "button",
-    { type: "button", className: "recent-open", title: fullPath(entry) },
+    { type: "button", className: "recent-open", title: nameAndFolder(entry) },
     iconOf(entry, isProject),
     element(
       "span",
@@ -102,7 +107,7 @@ function welcomeList(
   return element(
     "div",
     { className: "recent-list" },
-    element("h2", {}, title),
+    element("h3", {}, title),
     element("ul", {}, ...entries.map((entry) => welcomeRow(entry, isProject))),
   );
 }
@@ -146,11 +151,12 @@ function render(/** @type {RecentLists} */ lists) {
   const { projects, files } = lists;
   const any = projects.length + files.length > 0;
   dom.welcomeRecent.hidden = !any;
+  dom.welcomeRecentClear.hidden = !any; // in the panel's head, which the last session alone also shows
   dom.recentMenuButton.hidden = !any;
   if (!any && dom.fileMenuRecent.matches(":popover-open")) dom.fileMenuRecent.hidePopover();
   dom.welcomeRecentLists.replaceChildren(
-    ...(projects.length ? [welcomeList("Recent projects", projects, true)] : []),
-    ...(files.length ? [welcomeList("Recent files", files, false)] : []),
+    ...(projects.length ? [welcomeList("Projects", projects, true)] : []),
+    ...(files.length ? [welcomeList("Files", files, false)] : []),
   );
   dom.fileMenuRecent.replaceChildren(...menuList("Projects", projects, true), ...menuList("Files", files, false));
 }

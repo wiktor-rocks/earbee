@@ -215,6 +215,13 @@ module.exports = async function (h) {
   // Recent files (src/features/recent.js): none yet, and a failed file isn't one.
   check("no recent files on a first run", await js(`!welcomeRecent.checkVisibility()`));
   check(
+    "…so no panel on the left: the card is in the middle of the window",
+    await js(`(() => {
+      const card = document.querySelector(".welcome-drop").getBoundingClientRect();
+      return !document.querySelector(".welcome-side").checkVisibility() && Math.abs(card.left + card.width / 2 - innerWidth / 2) <= 1;
+    })()`),
+  );
+  check(
     "a file that failed to open isn't a recent file",
     h.recentFiles.list().files.length === 0,
     JSON.stringify(h.recentFiles.list()),

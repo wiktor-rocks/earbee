@@ -52,53 +52,18 @@
           <svg class="icon" aria-hidden="true"><use href="#i-gear" /></svg>
         </button>
       </div>
-      <div class="welcome-content">
-        <div class="logo-aura">
-          <img class="welcome-logo" src="assets/logo.webp" alt="" />
+      <!-- The last session and the recent files, in a panel on the left that
+           scrolls by itself; with neither, there's no panel (style.css). -->
+      <aside class="welcome-side" aria-label="Recent">
+        <div class="welcome-side-head">
+          <h2>Recent</h2>
+          <button id="welcomeRecentClear" class="welcome-recent-clear" type="button" hidden>Clear recent files</button>
         </div>
-        <h1 class="welcome-title">Ear<b>Bee</b></h1>
-
-        <div class="welcome-drop">
-          <!-- The marching border while a file is dragged over the window. -->
-          <svg class="drop-ring" aria-hidden="true"><rect /></svg>
-          <div class="welcome-actions">
-            <button id="welcomeOpen" class="primary welcome-open" type="button">
-              Open a song, video or project…
-              <kbd data-key-text="{key:file.open}">Ctrl+O</kbd>
-            </button>
-            <button id="welcomeDownload" class="welcome-open" type="button" hidden>From YouTube…</button>
-          </div>
-          <p class="welcome-hint">or drop a file anywhere in this window, or paste a YouTube link</p>
-          <!-- Takes the hint's place while a file is dragged over the window. -->
-          <p class="drop-prompt welcome-drop-prompt" aria-live="polite">
-            <svg class="icon drop-kind drop-kind-song" aria-hidden="true"><use href="#i-note" /></svg>
-            <svg class="icon drop-kind drop-kind-video" aria-hidden="true"><use href="#i-film" /></svg>
-            <svg class="icon drop-kind drop-kind-file" aria-hidden="true"><use href="#i-project" /></svg>
-            <span id="welcomeDropText">Drop to open this file</span>
-          </p>
-          <ul class="welcome-formats">
-            <li>
-              <svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>
-              <b>Audio</b> MP3 · WAV · M4A · OGG
-            </li>
-            <li>
-              <svg class="icon" aria-hidden="true"><use href="#i-film" /></svg>
-              <b>Video</b> MP4 · MOV · WebM · MKV
-            </li>
-            <li id="welcomeProjectFormat" hidden>
-              <svg class="icon" aria-hidden="true"><use href="#i-project" /></svg>
-              <b>Project</b> .ebee
-            </li>
-          </ul>
-        </div>
-
-        <!-- Below the card, in the room left: it scrolls by itself, so the
-             bee and the card stay where they are however long the lists. -->
-        <div class="welcome-below">
+        <div class="welcome-side-lists">
           <!-- The last session, offered back (src/features/project/last-session.js). -->
           <section id="welcomeSession" class="welcome-recent welcome-session" aria-label="Last session" hidden>
             <div class="recent-list">
-              <h2>Pick up where you left off</h2>
+              <h3>Pick up where you left off</h3>
               <ul id="welcomeSessionList"></ul>
             </div>
           </section>
@@ -106,8 +71,51 @@
           <!-- The projects and files opened lately (src/features/recent.js). -->
           <section id="welcomeRecent" class="welcome-recent" aria-label="Recent files" hidden>
             <div id="welcomeRecentLists" class="welcome-recent-lists"></div>
-            <button id="welcomeRecentClear" class="welcome-recent-clear" type="button">Clear recent files</button>
           </section>
+        </div>
+      </aside>
+
+      <!-- The rest of the window: the bee, the title and the card, centred. -->
+      <div class="welcome-main">
+        <div class="welcome-content">
+          <div class="logo-aura">
+            <img class="welcome-logo" src="assets/logo.webp" alt="" />
+          </div>
+          <h1 class="welcome-title">Ear<b>Bee</b></h1>
+
+          <div class="welcome-drop">
+            <!-- The marching border while a file is dragged over the window. -->
+            <svg class="drop-ring" aria-hidden="true"><rect /></svg>
+            <div class="welcome-actions">
+              <button id="welcomeOpen" class="primary welcome-open" type="button">
+                Open a song, video or project…
+                <kbd data-key-text="{key:file.open}">Ctrl+O</kbd>
+              </button>
+              <button id="welcomeDownload" class="welcome-open" type="button" hidden>From YouTube…</button>
+            </div>
+            <p class="welcome-hint">or drop a file anywhere in this window, or paste a YouTube link</p>
+            <!-- Takes the hint's place while a file is dragged over the window. -->
+            <p class="drop-prompt welcome-drop-prompt" aria-live="polite">
+              <svg class="icon drop-kind drop-kind-song" aria-hidden="true"><use href="#i-note" /></svg>
+              <svg class="icon drop-kind drop-kind-video" aria-hidden="true"><use href="#i-film" /></svg>
+              <svg class="icon drop-kind drop-kind-file" aria-hidden="true"><use href="#i-project" /></svg>
+              <span id="welcomeDropText">Drop to open this file</span>
+            </p>
+            <ul class="welcome-formats">
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>
+                <b>Audio</b> MP3 · WAV · M4A · OGG
+              </li>
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-film" /></svg>
+                <b>Video</b> MP4 · MOV · WebM · MKV
+              </li>
+              <li id="welcomeProjectFormat" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-project" /></svg>
+                <b>Project</b> .ebee
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
     </main>

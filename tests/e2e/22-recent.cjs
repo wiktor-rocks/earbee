@@ -56,7 +56,7 @@ module.exports = async function (h) {
   // What the welcome screen lists, by heading.
   const onWelcome = () =>
     js(`Object.fromEntries([...welcomeRecentLists.querySelectorAll(".recent-list")].map((list) =>
-      [list.querySelector("h2").textContent, [...list.querySelectorAll(".recent-name")].map((name) => name.textContent)]))`);
+      [list.querySelector("h3").textContent, [...list.querySelectorAll(".recent-name")].map((name) => name.textContent)]))`);
   const inMenu = () => js(`[...fileMenuRecent.querySelectorAll(".menu-label")].map((label) => label.textContent)`);
   const fileNames = () => recentFiles.list().files.map((entry) => entry.name);
   const projectNames = () => recentFiles.list().projects.map((entry) => entry.name);
@@ -146,8 +146,7 @@ module.exports = async function (h) {
   await welcomeAgain();
   check(
     "the welcome screen shows both lists after a restart",
-    JSON.stringify(await onWelcome()) ===
-      JSON.stringify({ "Recent projects": ["work.ebee"], "Recent files": ["alpha.wav", downloaded] }),
+    JSON.stringify(await onWelcome()) === JSON.stringify({ Projects: ["work.ebee"], Files: ["alpha.wav", downloaded] }),
     JSON.stringify(await onWelcome()),
   );
   const shownFolder = await js(`(() => {
@@ -155,14 +154,27 @@ module.exports = async function (h) {
     return { text: row.querySelector(".recent-folder").textContent, tooltip: row.title };
   })()`);
   check(
-    "…each with the end of its folder, and its full path in the tooltip",
-    shownFolder.text === `…${path.sep}${path.basename(OUTPUT)}${path.sep}recent` && shownFolder.tooltip === workFile,
+    "…each with the end of its folder; the tooltip has the whole name, then the whole folder",
+    shownFolder.text === `…${path.sep}${path.basename(OUTPUT)}${path.sep}recent` &&
+      shownFolder.tooltip === `${path.basename(workFile)}\n${path.dirname(workFile)}`,
     JSON.stringify(shownFolder),
   );
   check(
     "…and the screen still opens on Open",
     (await js(`document.activeElement.id`)) === "welcomeOpen",
     await js(`document.activeElement.id`),
+  );
+  // The welcome screen's panel (index.html, .welcome-side): on the left of
+  // the card, as tall as the window.
+  const panel = await js(`(() => {
+    const side = document.querySelector(".welcome-side").getBoundingClientRect();
+    const card = document.querySelector(".welcome-drop").getBoundingClientRect();
+    return { left: Math.round(side.left), right: Math.round(side.right), card: Math.round(card.left), top: Math.round(side.top), height: Math.round(side.height), window: innerHeight };
+  })()`);
+  check(
+    "…in a panel on the left of the card, as tall as the window",
+    panel.left === 0 && panel.right <= panel.card && panel.top === 0 && panel.height === panel.window,
+    JSON.stringify(panel),
   );
   await shot("welcome-recent.png");
 
@@ -485,7 +497,7 @@ module.exports = async function (h) {
   await sleep(200);
   check(
     "the keyboard removes an entry",
-    (await onWelcome())["Recent files"].join() === "beta.wav,alpha.wav",
+    (await onWelcome())["Files"].join() === "beta.wav,alpha.wav",
     JSON.stringify(await onWelcome()),
   );
   check(
@@ -498,13 +510,21 @@ module.exports = async function (h) {
   await sleep(200);
   check(
     "removing the last row moves up one",
-    (await onWelcome())["Recent files"].join() === "beta.wav" &&
+    (await onWelcome())["Files"].join() === "beta.wav" &&
       (await js(`document.activeElement === document.querySelector("#welcomeRecent .recent-remove")`)),
     JSON.stringify(await onWelcome()),
   );
   await js(`welcomeRecentClear.click()`);
   await sleep(200);
   check("clearing empties the lists and hides them", await js(`!welcomeRecent.checkVisibility()`));
+  const shown = await js(
+    `({ panel: document.querySelector(".welcome-side").checkVisibility(), session: welcomeSession.checkVisibility(), clear: welcomeRecentClear.checkVisibility() })`,
+  );
+  check(
+    "…and Clear: the panel stays only for the last session",
+    shown.panel === shown.session && !shown.clear,
+    JSON.stringify(shown),
+  );
   check("…with the focus on Open", (await js(`document.activeElement.id`)) === "welcomeOpen");
   check("…and it's gone for good", recentFiles.list().files.length === 0 && recentFiles.list().projects.length === 0);
 
@@ -520,17 +540,25 @@ module.exports = async function (h) {
   await sleep(200);
   const fullTop = await cardTop();
   const below = await js(`(() => {
-    const below = document.querySelector(".welcome-below");
-    return { scrolls: below.scrollHeight > below.clientHeight, screen: document.scrollingElement.scrollHeight <= innerHeight + 1 };
+    const lists = document.querySelector(".welcome-side-lists");
+    return { scrolls: lists.scrollHeight > lists.clientHeight, screen: document.scrollingElement.scrollHeight <= innerHeight + 1 };
   })()`);
   check(
-    "a long list scrolls by itself: the bee and the card stay where they were, the screen doesn't scroll",
+    "a long list scrolls by itself in the panel: the card stays at its height, the screen doesn't scroll",
     Math.abs(fullTop - emptyTop) <= 1 && below.scrolls && below.screen,
     JSON.stringify({ emptyTop, fullTop, ...below }),
   );
+  const sideWidth = () => js(`document.querySelector(".welcome-side").offsetWidth`);
+  const wideSide = await sideWidth();
   const [width, height] = win.getSize();
   win.setSize(900, 640);
   await sleep(300);
+  const narrowSide = await sideWidth();
+  check(
+    "the panel follows the window's width, and where its names are cut with it",
+    narrowSide < wideSide && narrowSide >= 300,
+    JSON.stringify({ wideSide, narrowSide }),
+  );
   // (Within a pixel: a row's edges fall between pixels.)
   const fits = await js(`(() => {
     const inView = (node) => {
@@ -542,15 +570,20 @@ module.exports = async function (h) {
       seen: inView([...document.querySelectorAll("#welcomeRecent .recent-open")].at(-1)),
       clear: inView(welcomeRecentClear),
       sideways: document.documentElement.scrollWidth > innerWidth,
+      panelSideways: (() => { const lists = document.querySelector(".welcome-side-lists"); return lists.scrollWidth > lists.clientWidth; })(),
       cut: [...document.querySelectorAll(".recent-name")].some((name) => name.scrollWidth > name.clientWidth),
     };
   })()`);
   check("in a small window the last entry and Clear can be scrolled to", fits.seen && fits.clear, JSON.stringify(fits));
-  check("…the screen doesn't scroll sideways", !fits.sideways, JSON.stringify(fits));
+  check(
+    "…the screen doesn't scroll sideways, nor does the panel",
+    !fits.sideways && !fits.panelSideways,
+    JSON.stringify(fits),
+  );
   check("…and a long name is cut short", fits.cut, JSON.stringify(fits));
   await shot("welcome-recent-small.png");
   win.setSize(width, height);
-  await js(`document.querySelector(".welcome-below").scrollTo(0, 0)`);
+  await js(`document.querySelector(".welcome-side-lists").scrollTo(0, 0)`);
   recentFiles.clear();
   await sleep(100);
 };
