@@ -7,7 +7,9 @@
  *   group   the heading it's listed under ("Playback", "Marks", …)
  *   codes   KeyboardEvent.code values (physical keys, any layout)
  *   ctrl    true if the shortcut is Ctrl (Cmd on a Mac) + the key (optional);
- *           these also work in text fields
+ *           these also work in text fields, unless inTextFields is false
+ *   inTextFields  false if, in a text field, the key is left to the field
+ *           (Ctrl+Z: the text's own undo) (optional)
  *   shift   true if the shortcut is Shift + the key (optional)
  *   keys    labels for the shortcuts dialog, one per code
  *   description  what it does, for the shortcuts dialog
@@ -29,6 +31,7 @@ import { dom, element, guarded } from "./dom.js";
  * @property {boolean} [ctrl]
  * @property {boolean} [shift]
  * @property {boolean} [anytime]
+ * @property {boolean} [inTextFields]
  * @property {string[]} keys
  * @property {string} description
  * @property {(event: KeyboardEvent) => void} down
@@ -80,7 +83,7 @@ function handleShortcutKey(shortcuts, isBlocked, event, clickedElement) {
   if (isEnterForControl(event)) return;
 
   const shortcut = findShortcut(shortcuts, event);
-  if (!shortcut || (isTextField(event.target) && !shortcut.ctrl)) return;
+  if (!shortcut || (isTextField(event.target) && !(shortcut.ctrl && shortcut.inTextFields !== false))) return;
 
   // Also stops e.g. Space from clicking a focused button.
   event.preventDefault();

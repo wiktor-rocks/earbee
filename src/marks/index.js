@@ -6,6 +6,8 @@
 // Project files save them (features/project/sections.js, the "marks"
 // section): toJSON() gives what to save, reset() with the saved form
 // brings them back, and "change" (once per edit) marks unsaved changes.
+// Undo (features/undo.js) works with the same form: restore() puts one
+// back, and describeMarksChange() says what changed between two.
 import { createEmitter } from "../core/emitter.js";
 import { clamp } from "../core/format.js";
 import { DEFAULT_MARK_COLOR, MARK_COLORS } from "../themes/index.js";
@@ -136,9 +138,12 @@ export function createMarks({ minSeconds = 0.05, random = Math.random } = {}) {
 
   const limits = () => ({ duration, minSeconds });
 
-  function commit(next) {
+  // Why the marks changed, with each "change": an edit, a new track's
+  // marks (reset), or a form put back (restore: undo and redo).
+  /** @param {Mark[]} next @param {"edit" | "reset" | "restore"} [reason] */
+  function commit(next, reason = "edit") {
     marks = sortMarks(next);
-    events.emit("change", list());
+    events.emit("change", list(), reason);
   }
 
   const list = () => [...marks];
@@ -198,7 +203,19 @@ export function createMarks({ minSeconds = 0.05, random = Math.random } = {}) {
       duration = trackDuration;
       const restored = saved === undefined ? [] : parseMarks(saved, limits());
       lastId = Math.max(0, ...restored.map(idNumber));
-      commit(restored);
+      commit(restored, "reset");
+    },
+
+    /**
+     * Puts back marks in the form toJSON() gave, on the same track (undo
+     * and redo). New marks still get ids none has had: a mark undone away
+     * and a new one made after it are never taken for each other.
+     * @param {unknown} saved
+     */
+    restore(saved) {
+      const restored = parseMarks(saved, limits());
+      lastId = Math.max(lastId, ...restored.map(idNumber));
+      commit(restored, "restore");
     },
 
     list,
@@ -252,9 +269,50 @@ export function createMarks({ minSeconds = 0.05, random = Math.random } = {}) {
     /** The saved form (see serializeMarks above). */
     toJSON: () => serializeMarks(marks),
 
-    /** "change", with the new list, after every edit and reset. */
+    /** "change", with the new list and why ("edit", "reset" or "restore"), after every change. */
     on: events.on,
   };
+}
+
+/* ---------- What changed ---------- */
+
+/**
+ * What changed between two saved forms (toJSON()'s): "added “Mark 3”",
+ * "deleted “Verse”", "moved “Mark 1”", "renamed “Mark 1” to “Intro”",
+ * "recoloured “Bridge”"; for several marks, "added 5 regions" or "changed 3
+ * marks". For undo's notifications (features/undo.js).
+ * @param {{ marks?: any[] }} before
+ * @param {{ marks?: any[] }} after
+ */
+export function describeMarksChange(before, after) {
+  const was = new Map((before?.marks ?? []).map((mark) => [mark.id, mark]));
+  const now = new Map((after?.marks ?? []).map((mark) => [mark.id, mark]));
+  const added = [...now.values()].filter((mark) => !was.has(mark.id));
+  const deleted = [...was.values()].filter((mark) => !now.has(mark.id));
+  const edited = [...now.values()].filter((mark) => {
+    const old = was.get(mark.id);
+    return old && ["start", "end", "label", "color"].some((key) => old[key] !== mark[key]);
+  });
+  const named = (mark) => `“${mark.label}”`;
+  // "5 regions", "2 points", or "3 marks" when they're both.
+  const counted = (list) => {
+    const regions = list.filter((mark) => mark.end !== null).length;
+    if (regions === list.length) return `${list.length} regions`;
+    if (regions === 0) return `${list.length} points`;
+    return `${list.length} marks`;
+  };
+  if (added.length && !deleted.length && !edited.length)
+    return `added ${added.length === 1 ? named(added[0]) : counted(added)}`;
+  if (deleted.length && !added.length && !edited.length)
+    return `deleted ${deleted.length === 1 ? named(deleted[0]) : counted(deleted)}`;
+  if (edited.length === 1 && !added.length && !deleted.length) {
+    const mark = edited[0];
+    const old = was.get(mark.id);
+    if (old.label !== mark.label) return `renamed ${named(old)} to ${named(mark)}`;
+    if (old.start !== mark.start || old.end !== mark.end) return `moved ${named(mark)}`;
+    return `recoloured ${named(mark)}`;
+  }
+  return `changed ${counted([...added, ...deleted, ...edited])}`;
 }
 
 /** @typedef {ReturnType<typeof createMarks>} Marks */

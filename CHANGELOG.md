@@ -43,6 +43,24 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-18: Undo and redo for marks and regions
+
+- **What:** Ctrl+Z takes back the last change to the marks: a point or region added, deleted, moved, renamed or recoloured, or a video's chapters imported. Ctrl+Shift+Z or Ctrl+Y does it again. Each one says what it did in a notification ("Undone: deleted “Verse”", "Redone: added 5 regions"), or "Nothing to undo". In a text field (a mark's name), Ctrl+Z is the text's own undo, as before. On a Mac, Edit › Undo and Redo do the same (⌘Z, ⇧⌘Z). A new song or project starts with nothing to undo. Up to 200 steps are kept.
+- **Why:** a user's request (GitHub #7): "if I create or modify a region and press Undo, it doesn't work". A deleted mark couldn't be brought back. The owner's calls: marks and regions only for now, with a notification each time, and built so more can become undoable without changing the core.
+- **How:**
+  - `src/core/undo.js` (pure): one history of **areas**. An area gives its saved form (`capture`), a way to put one back (`restore`) and, optionally, `describe(before, after)`. The history keeps each step as the forms before and after, so an area needs no code for undoing each kind of edit.
+  - An area calls `changed()` after an edit. Changes in the same moment (one task) become one step, recorded in a microtask: importing chapters adds many regions at once. It calls `reset()` when it starts over (a new track's marks, a project's loaded): where it starts, not a change.
+  - Undo and redo put the forms back (in reverse for undo), and what that changes isn't recorded. An edit that changes nothing records nothing. A new change empties redo. `CONFIG.undo.limit` caps the steps.
+  - `src/features/undo.js` holds the page's one history: `addUndoable` (how a feature joins), `undo` / `redo` (with the notifications) and `clearUndo` (`loadMedia`, with the other resets).
+  - The marks are the first area (`bindUndo` in `src/features/marks.js`), using the form projects save. The store's `"change"` now says why (`"edit"`, `"reset"`, `"restore"`). Its new `restore(saved)` puts a form back without starting the numbering again, so a new mark never takes an id a mark had. `describeMarksChange` names one mark ("renamed “Mark 1” to “Intro”") or counts several ("added 5 regions").
+  - The keys: a new "Edit" group in SHORTCUTS. A new shortcut property, `inTextFields: false`, leaves the key to a text field.
+  - A Mac's Edit menu is EarBee's own now: Undo and Redo send `undo` / `redo` to the page, then the system's Cut, Copy, Paste and the rest. With a text field focused, the page runs the field's own undo (`document.execCommand`), whatever else is open: there the page leaves ⌘Z alone, so it reaches the menu.
+  - To make something else undoable (the loop, say): `addUndoable` in its feature, then `changed()` and `reset()` ("COMMON CHANGES" in `src/app.js`).
+- **Where:** `src/core/undo.js` (new), `src/features/undo.js` (new), `src/marks/index.js` (`commit`'s reason, `restore`, `describeMarksChange`), `src/features/marks.js` (`bindUndo`), `src/features/open-file.js` (`clearUndo` in `loadMedia`), `src/ui/shortcuts.js` (`inTextFields`), `src/app.js` (the "Edit" shortcuts, the file map, COMMON CHANGES), `src/config.js` (`undo.limit`), `electron/app-menu.js` (the Edit menu, `COMMANDS`), `src/features/app-menu.js` (`undo`, `redo`, a text field's own), `docs/glossary.md`; `tests/unit/undo.test.mjs` (new), `tests/unit/marks.test.mjs`, `tests/unit/app-menu.test.mjs`, `tests/e2e/14-marks.cjs` ("Undo and redo"), `tests/e2e/22-recent.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=14 npm test` and `TB_TOPICS=16,22 npm test`: 615 unit (new: the core with stand-in areas, the store's reasons and `restore`, the descriptions, the Edit menu), 57 e2e in 14 (new: Ctrl+Z after M, Ctrl+Shift+Z, Ctrl+Y; a deleted mark back with its name and colour; a dragged one back in place; a rename undone; Ctrl+Z in a name field undoes the typing, not the marks; undone back to the saved project, the • goes; a new file: "Nothing to undo"), 120 e2e in 16 and 22 (new: Edit › Undo and Redo from the menu bar; in a name field, the typing), 48 smoke each time. **Not verified:** by hand in a real window (undo and redo while a song plays; Ctrl+Z while typing a name); a Mac's Edit menu.
+
+---
+
 ## 2026-12-18: Fixes from a code review: the knobs' pointer lock, and a Mac's menu bar
 
 - **What:**

@@ -43,6 +43,7 @@ import { resetStems } from "./stems/index.js"; // Stems (src/features/stems/)
 import { resetTuning } from "./tuning.js"; // Tuning (src/features/tuning.js)
 import { setLoopRegion } from "./playback.js";
 import { resetMarks } from "./marks.js";
+import { clearUndo } from "./undo.js";
 
 // The current load, while one runs; the UI is locked, so loads never
 // overlap. Cancel aborts it. `loadDone` settles once the last load has
@@ -202,9 +203,10 @@ export async function loadMediaFile(media, signal) {
   ]);
   player.transport.load(decoded.duration);
   // A new file starts fresh: no loop, marks or beats, and default speed,
-  // pitch, volume and EQ, and the video's size.
+  // pitch, volume and EQ, and the video's size; nothing to undo.
   setLoopRegion(null);
   resetMarks(decoded.duration);
+  clearUndo();
   resetBeats(media);
   resetStems(media, { duration: decoded.duration, sampleRate: decoded.sampleRate }); // Stems (src/features/stems/)
   resetTuning(media); // Tuning (src/features/tuning.js)

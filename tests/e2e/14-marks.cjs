@@ -6,8 +6,27 @@
 const path = require("path");
 
 module.exports = async function (h) {
-  const { wc, js, openFile, key, xAt, rect, click, shot, pos, ensurePaused, check, sleep, near, loopRange, FIXTURES } =
-    h;
+  const {
+    wc,
+    js,
+    openFile,
+    key,
+    xAt,
+    rect,
+    click,
+    shot,
+    pos,
+    ensurePaused,
+    check,
+    sleep,
+    near,
+    loopRange,
+    toasts,
+    clearToasts,
+    projectDialogs,
+    FIXTURES,
+    OUTPUT,
+  } = h;
   const shadow = `document.querySelector("#waveform > div").shadowRoot`;
 
   // The list, as shown: [{ id, name, start, end, selected }].
@@ -600,6 +619,113 @@ module.exports = async function (h) {
   await js(`earbee.prefs.set("theme", "choice", ${JSON.stringify(themeBefore)})`);
   await setLoop(null);
 
+  /* ---------- Undo and redo ---------- */
+
+  // Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (features/undo.js): the marks, each
+  // step said in a notification.
+  const marksNow = () => js(`import("./src/context.js").then(({ marks }) => JSON.stringify(marks.toJSON()))`);
+  const said = async () => (await toasts()).at(-1)?.text ?? "";
+  const press = async (code, modifiers = ["control"]) => {
+    key(code, modifiers);
+    await sleep(200);
+  };
+  const row = (id) => `document.querySelector('#marksList .mark-row[data-id="${id}"]')`;
+  await click(2);
+  await ensurePaused();
+  const start = await marksNow();
+  await clearToasts();
+  key("M");
+  await sleep(200);
+  const added = (await listed()).find((mark) => !JSON.parse(start).marks.some((old) => old.id === mark.id));
+  const withAdded = await marksNow();
+  await press("Z");
+  const undoneAdd = { same: (await marksNow()) === start, said: await said() };
+  check(
+    "Ctrl+Z takes back a mark just added, and says so",
+    undoneAdd.same && undoneAdd.said === `Undone: added “${added?.name}”`,
+    JSON.stringify(undoneAdd),
+  );
+  await press("Z", ["control", "shift"]);
+  const redone = { same: (await marksNow()) === withAdded, said: await said() };
+  check(
+    "Ctrl+Shift+Z puts it back",
+    redone.same && redone.said === `Redone: added “${added?.name}”`,
+    JSON.stringify(redone),
+  );
+  await press("Z");
+  await press("Y");
+  check("…Ctrl+Y too", (await marksNow()) === withAdded);
+
+  await js(`${row(added.id)}.querySelector(".mark-remove").click()`);
+  await sleep(150);
+  await press("Z");
+  check(
+    "a deleted mark comes back with its name and colour",
+    (await marksNow()) === withAdded && (await said()) === `Undone: deleted “${added.name}”`,
+    await said(),
+  );
+
+  const addedFlag = await flagBox(added.id);
+  await pressAt(addedFlag.x, addedFlag.y, addedFlag.x + ((await xAt(3)) - (await xAt(2))));
+  const dragged = (await marksNow()) !== withAdded;
+  await press("Z");
+  check(
+    "a dragged mark goes back where it was",
+    dragged && (await marksNow()) === withAdded && (await said()) === `Undone: moved “${added.name}”`,
+    await said(),
+  );
+
+  await js(`(() => { const name = ${row(added.id)}.querySelector(".mark-name");
+    name.value = "Undo me"; name.dispatchEvent(new Event("change")); name.blur(); })()`);
+  await sleep(150);
+  await press("Z");
+  check(
+    "a renamed mark gets its old name back",
+    (await marksNow()) === withAdded && (await said()) === `Undone: renamed “${added.name}” to “Undo me”`,
+    await said(),
+  );
+
+  // In a name field, Ctrl+Z is the text's own undo; the marks stay.
+  await js(`${row(added.id)}.querySelector(".mark-name").focus()`);
+  await sleep(50);
+  wc.insertText("xyz");
+  await sleep(100);
+  const typed = await js(`document.activeElement.value`);
+  await clearToasts();
+  await press("Z");
+  const field = await js(`document.activeElement.value`);
+  check(
+    "in a name field, Ctrl+Z undoes the typing, not the marks",
+    typed.endsWith("xyz") &&
+      !field.endsWith("xyz") &&
+      (await marksNow()) === withAdded &&
+      (await toasts()).length === 0,
+    JSON.stringify({ typed, field, toasts: await toasts() }),
+  );
+  key("Escape");
+  await sleep(100);
+
+  // Undone back to the project as saved: no unsaved • any more.
+  projectDialogs.save = path.join(OUTPUT, "undo.ebee");
+  await js(`saveAsButton.click()`);
+  await sleep(150);
+  await js(`saveModeLink.click(); saveForm.requestSubmit()`);
+  await sleep(500);
+  const savedTitle = await js(`document.title`);
+  key("M");
+  await sleep(300);
+  const dirtyTitle = await js(`document.title`);
+  await press("Z");
+  await sleep(300);
+  check(
+    "undone back to the project as saved, the unsaved • goes",
+    !savedTitle.endsWith("•") && dirtyTitle.endsWith(" •") && (await js(`document.title`)) === savedTitle,
+    JSON.stringify({ savedTitle, dirtyTitle, now: await js(`document.title`) }),
+  );
+  projectDialogs.save = null;
+  await js(`${row(added.id)}.querySelector(".mark-remove").click()`);
+  await sleep(150);
+
   // Another file: no marks.
   await openFile(path.join(FIXTURES, "long-chirp.m4a"));
   check(
@@ -609,4 +735,7 @@ module.exports = async function (h) {
       (await js(`document.querySelectorAll("#timelineGuides .guide-mark").length`)) === 0 &&
       (await js(`document.querySelectorAll("#waveform-minimap .minimap-mark").length`)) === 0,
   );
+  await clearToasts();
+  await press("Z");
+  check("…and with nothing to undo: Ctrl+Z says so", (await said()) === "Nothing to undo", await said());
 };

@@ -1,8 +1,8 @@
 // A Mac's menu bar (electron/app-menu.js): File › Open, Open Recent, Save,
-// Save As…, From YouTube…, Settings…, Keyboard Shortcuts and Report a
-// Bug… arrive here as commands by name, and run what the page's own
-// buttons and keys run, so unsaved changes are asked about first as
-// usual. Windows and Linux have no menu bar; outside Electron there's no
+// Save As…, From YouTube…, Edit › Undo and Redo, Settings…, Keyboard
+// Shortcuts and Report a Bug… arrive here as commands by name, and run what
+// the page's own buttons and keys run, so unsaved changes are asked about
+// first as usual. Windows and Linux have no menu bar; outside Electron there's no
 // bridge, and nothing here runs.
 //
 // Not over a dialog or while a file loads, as the page's own keys (a
@@ -13,13 +13,20 @@
 // Save dialog opens). One of the page's own menus open (File, the beats, a
 // right-click menu) closes first: the page's keys do nothing then, so ⌘S
 // and ⌘O reach the menu bar, and a click there should always do something.
+//
+// Undo and Redo in a text field (a mark's name, a search) are the field's
+// own, whatever else is open: the page leaves ⌘Z alone there (its
+// shortcut's inTextFields), so it comes here, as on a Mac a text field's
+// undo always comes from the menu bar.
 import { openShortcuts } from "./layout.js";
 import { isLoading } from "./open-file.js";
 import { openDownloadDialog } from "./download.js";
 import { openChosen, openRecent, saveProject, saveProjectAs } from "./project/index.js";
 import { reportBug } from "./report-bug.js";
 import { openSettings } from "./settings.js";
+import { redo, undo } from "./undo.js";
 import { guarded } from "../ui/dom.js";
+import { isTextField } from "../ui/shortcuts.js";
 
 /** @type {{ onMenuCommand?: (callback: (message: { command: string, id?: string }) => void) => () => void } | undefined} */
 const bridge = /** @type {any} */ (window).earbee;
@@ -31,6 +38,8 @@ const COMMANDS = {
   save: () => saveProject(),
   "save-as": () => saveProjectAs(),
   download: () => openDownloadDialog(),
+  undo: () => undo(),
+  redo: () => redo(),
   settings: () => openSettings(),
   shortcuts: () => openShortcuts(),
   "report-bug": () => reportBug(),
@@ -49,6 +58,8 @@ const closeMenus = () => {
 export function bindAppMenu() {
   bridge?.onMenuCommand?.(({ command, id }) => {
     const run = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : null;
+    if ((command === "undo" || command === "redo") && document.activeElement && isTextField(document.activeElement))
+      return void document.execCommand(command);
     if (!run || busy()) return;
     closeMenus();
     running = true;

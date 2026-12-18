@@ -372,6 +372,35 @@ module.exports = async function (h) {
   );
   await js(`settingsDialog.close()`);
   await sleep(150);
+
+  // Edit › Undo and Redo: the marks; in a text field, the text's own.
+  const markRows = () => js(`document.querySelectorAll("#marksList .mark-row").length`);
+  key("M");
+  await sleep(200);
+  const withMark = await markRows();
+  await fromMenu("undo");
+  const afterUndo = await markRows();
+  await fromMenu("redo");
+  check(
+    "Edit › Undo and Redo in the menu bar: the mark goes, then comes back",
+    withMark > 0 && afterUndo === withMark - 1 && (await markRows()) === withMark,
+    JSON.stringify({ withMark, afterUndo, now: await markRows() }),
+  );
+  await js(`document.querySelector("#marksList .mark-name").focus()`);
+  await sleep(50);
+  wc.insertText("xyz");
+  await sleep(100);
+  const typed = await js(`document.activeElement.value`);
+  menu.run("undo");
+  await sleep(200);
+  const field = await js(`document.activeElement.value`);
+  check(
+    "…in a name field, Edit › Undo undoes the typing; the marks stay",
+    typed.endsWith("xyz") && !field.endsWith("xyz") && (await markRows()) === withMark,
+    JSON.stringify({ typed, field }),
+  );
+  key("Escape");
+  await sleep(100);
   projectDialogs.choose = null;
 
   /* ---------- A file that has gone ---------- */

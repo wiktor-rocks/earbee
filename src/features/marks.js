@@ -6,16 +6,18 @@
 // Every change to the store redraws both views. Right-clicking a region
 // (in the lane or the list) offers to loop it, and right-clicking the loop
 // (on the waveform, or its chip) to save it as a region (ui/context-menu.js).
+// Every change to them can be undone (features/undo.js; bindUndo below).
 import { CONFIG } from "../config.js";
 import { marks, player } from "../context.js";
 import { formatTrackTime } from "../core/format.js";
-import { MAX_LABEL_LENGTH } from "../marks/index.js";
+import { MAX_LABEL_LENGTH, describeMarksChange } from "../marks/index.js";
 import { MARK_COLORS } from "../themes/index.js";
 import { addContextMenu } from "../ui/context-menu.js";
 import { dom, element, onClick } from "../ui/dom.js";
 import { notify } from "../ui/toast.js";
 import { snapToBeat } from "./beats.js";
 import { getLoopRegion, setLoopRegion } from "./playback.js";
+import { addUndoable } from "./undo.js";
 
 /** @typedef {import("../marks/index.js").Mark} Mark */
 
@@ -279,6 +281,22 @@ function renderList() {
   dom.marksCount.textContent = list.length ? String(list.length) : "";
 }
 
+// Undo and redo: the marks' saved form is what's kept and put back. A new
+// track's marks, or a project's, are where undoing starts, not a change.
+function bindUndo() {
+  const undoable = addUndoable({
+    id: "marks",
+    label: "the marks",
+    capture: () => marks.toJSON(),
+    restore: (form) => marks.restore(form),
+    describe: describeMarksChange,
+  });
+  marks.on("change", (_list, reason) => {
+    if (reason === "edit") undoable.changed();
+    else if (reason === "reset") undoable.reset();
+  });
+}
+
 export function bindMarks() {
   // The sidebar's buttons do what M and R do.
   onClick(dom.addPointButton, markPoint);
@@ -293,6 +311,7 @@ export function bindMarks() {
   marks.on("change", readyNearestMarks);
   player.transport.on("position", readyNearestMarks);
   bindContextItems();
+  bindUndo();
   renderList();
 }
 

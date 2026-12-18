@@ -66,6 +66,28 @@ describe("the menu bar", () => {
     for (const [command] of run) assert.ok(COMMANDS.includes(command), command);
   });
 
+  test("Edit: Undo and Redo are the page's, with a Mac's keys; the rest are the system's", () => {
+    const run = [];
+    const edit = menuNamed(template({ run: (...args) => run.push(args) }), "Edit").submenu;
+    assert.deepEqual(labels(edit), [
+      "Undo",
+      "Redo",
+      "separator",
+      "cut",
+      "copy",
+      "paste",
+      "pasteAndMatchStyle",
+      "delete",
+      "selectAll",
+    ]);
+    assert.equal(itemNamed(edit, "Undo").accelerator, "CmdOrCtrl+Z");
+    assert.equal(itemNamed(edit, "Redo").accelerator, "Shift+CmdOrCtrl+Z");
+    itemNamed(edit, "Undo").click();
+    itemNamed(edit, "Redo").click();
+    assert.deepEqual(run, [["undo"], ["redo"]]);
+    for (const [command] of run) assert.ok(COMMANDS.includes(command), command);
+  });
+
   test("New Window opens a window, in the main process", () => {
     let opened = 0;
     itemNamed(menuNamed(template({ newWindow: () => opened++ }), "File").submenu, "New Window").click();

@@ -104,7 +104,8 @@
  *                  email and GitHub links; the main process opens them),
  *                  tuning (measuring a song's tuning, and the Fine that
  *                  brings it to another A), search-history (the From
- *                  YouTube dialog's past searches)
+ *                  YouTube dialog's past searches), undo (the history
+ *                  of undoable changes, for features/undo.js)
  *   themes/        Colour themes: palettes.js (every theme) and index.js
  *                  (the pure logic, the marks' colours); independent of
  *                  everything else (the main process uses it too)
@@ -164,7 +165,9 @@
  *                  (the File menu), recent.js (the recent files, on the
  *                  welcome screen and in that menu), app-menu.js (a
  *                  Mac's menu bar: its commands, sent by
- *                  electron/app-menu.js), layout.js (the shortcuts dialog, the
+ *                  electron/app-menu.js), undo.js (undo and redo:
+ *                  the one history, which features join with
+ *                  addUndoable), layout.js (the shortcuts dialog, the
  *                  sidebar toggle), project/ (saving and opening project
  *                  files: index.js; what they save: sections.js; the last
  *                  session, kept as you go and offered back: last-session.js),
@@ -223,6 +226,12 @@
  *   New right-click item      addContextMenu(provider) in the feature it
  *                             belongs to (ui/context-menu.js says how);
  *                             e.g. bindContextItems in features/marks.js.
+ *   Make something undoable   addUndoable({ id, label, capture, restore,
+ *                             describe }) in its feature (features/undo.js),
+ *                             then its changed() after each edit and
+ *                             reset() when it starts over; e.g. bindUndo in
+ *                             features/marks.js. Ctrl+Z and the rest come
+ *                             with it.
  *   Layout and look           style.css: the tokens at the top (colours,
  *                             radii, shadows, --sidebar-width) and section 5
  *                             (the page's grid, the bars and the side panel,
@@ -369,6 +378,7 @@ import { bindReportBug, isReportOpen } from "./features/report-bug.js";
 import { bindFileMenu, isFileMenuOpen } from "./features/file-menu.js";
 import { bindRecent } from "./features/recent.js";
 import { bindAppMenu } from "./features/app-menu.js";
+import { redo, undo } from "./features/undo.js";
 import {
   bindPlayback,
   bindTransportButtons,
@@ -535,6 +545,28 @@ const SHORTCUTS = [
     description: "Save the project as…",
     down: saveProjectAs,
   },
+  // Undo and redo (features/undo.js). In a text field (a mark's name), the
+  // field's own undo.
+  {
+    group: "Edit",
+    codes: ["KeyZ"],
+    ctrl: true,
+    inTextFields: false,
+    keys: ["Z"],
+    description: "Undo (marks and regions)",
+    down: undo,
+  },
+  {
+    group: "Edit",
+    codes: ["KeyZ"],
+    ctrl: true,
+    shift: true,
+    inTextFields: false,
+    keys: ["Z"],
+    description: "Redo",
+    down: redo,
+  },
+  { group: "Edit", codes: ["KeyY"], ctrl: true, inTextFields: false, keys: ["Y"], description: "Redo", down: redo },
   {
     group: "Playback",
     codes: ["Space"],

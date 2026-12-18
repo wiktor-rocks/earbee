@@ -26,7 +26,18 @@
 const { CONFIG } = require("../src/config.js");
 
 // What the page can be asked to do (src/features/app-menu.js runs each).
-const COMMANDS = ["open", "recent", "save", "save-as", "download", "settings", "shortcuts", "report-bug"];
+const COMMANDS = [
+  "open",
+  "recent",
+  "save",
+  "save-as",
+  "download",
+  "undo",
+  "redo",
+  "settings",
+  "shortcuts",
+  "report-bug",
+];
 
 /**
  * @typedef {{ id: string, name: string }} RecentItem
@@ -97,9 +108,22 @@ function menuTemplate({ appName, recent, packaged, run, newWindow, clearRecent }
         { role: "close" },
       ],
     },
-    // Undo and the rest work in text fields (a mark's name). (GitHub #7:
-    // undoing marks and regions comes later.)
-    { role: "editMenu" },
+    // Undo and Redo are the page's (src/features/undo.js): the marks, or in
+    // a text field (a mark's name) the text. The rest work in text fields.
+    {
+      label: "Edit",
+      submenu: [
+        item("Undo", "undo", "CmdOrCtrl+Z"),
+        item("Redo", "redo", "Shift+CmdOrCtrl+Z"),
+        separator,
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "pasteAndMatchStyle" },
+        { role: "delete" },
+        { role: "selectAll" },
+      ],
+    },
     {
       label: "View",
       submenu: [

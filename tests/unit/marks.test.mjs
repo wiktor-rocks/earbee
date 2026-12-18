@@ -1,7 +1,13 @@
 // src/marks: what a mark is, the store, and the saved form.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { MARKS_VERSION, MarksFormatError, createMarks, parseMarks } from "../../src/marks/index.js";
+import {
+  MARKS_VERSION,
+  MarksFormatError,
+  createMarks,
+  describeMarksChange,
+  parseMarks,
+} from "../../src/marks/index.js";
 import { DEFAULT_MARK_COLOR, MARK_COLORS } from "../../src/themes/index.js";
 
 // random() always 0: a new mark takes the first colour it may have.
@@ -179,5 +185,69 @@ describe("the saved form", () => {
     assert.throws(() => parseMarks({ marks: [] }, limits), MarksFormatError);
     assert.throws(() => parseMarks("[]", limits), MarksFormatError);
     assert.throws(() => parseMarks({ version: MARKS_VERSION + 1, marks: [] }, limits), /newer EarBee/);
+  });
+});
+
+describe("undo's side of the store", () => {
+  test("each change says why: an edit, a reset, a form put back", () => {
+    const marks = track();
+    const why = [];
+    marks.on("change", (_list, reason) => why.push(reason));
+    const point = marks.addPoint(1);
+    marks.update(point.id, { label: "Intro" });
+    const saved = marks.toJSON();
+    marks.remove(point.id);
+    marks.restore(saved);
+    marks.reset(60);
+    assert.deepEqual(why, ["edit", "edit", "edit", "restore", "reset"]);
+  });
+
+  test("restore brings the marks back as they were, ids and all", () => {
+    const marks = track();
+    marks.addPoint(1, { label: "Intro", color: MARK_COLORS[4].id });
+    marks.addRegion(5, 9);
+    const saved = marks.toJSON();
+    marks.remove("m1");
+    marks.update("m2", { start: 6 });
+    marks.restore(saved);
+    assert.deepEqual(marks.toJSON(), saved);
+  });
+
+  test("a new mark after an add was undone doesn't take an id a mark had", () => {
+    const marks = track();
+    marks.addPoint(1);
+    const before = marks.toJSON();
+    marks.addPoint(2); // m2
+    marks.restore(before); // undo: m2 goes
+    assert.equal(marks.addPoint(3).id, "m3");
+  });
+});
+
+describe("what changed, for undo's notifications", () => {
+  const form = (...marks) => ({ version: MARKS_VERSION, marks });
+  const point = (id, start, label, color = "blue") => ({ id, start, end: null, label, color });
+  const region = (id, start, end, label, color = "blue") => ({ id, start, end, label, color });
+  const intro = point("m1", 1, "Intro");
+
+  test("one mark: added, deleted, moved, renamed, recoloured", () => {
+    assert.equal(describeMarksChange(form(), form(intro)), "added “Intro”");
+    assert.equal(describeMarksChange(form(intro), form()), "deleted “Intro”");
+    assert.equal(describeMarksChange(form(intro), form({ ...intro, start: 2 })), "moved “Intro”");
+    assert.equal(describeMarksChange(form(intro), form({ ...intro, label: "Verse" })), "renamed “Intro” to “Verse”");
+    assert.equal(describeMarksChange(form(intro), form({ ...intro, color: "red" })), "recoloured “Intro”");
+    const verse = region("m2", 4, 8, "Verse");
+    assert.equal(describeMarksChange(form(verse), form({ ...verse, end: 9 })), "moved “Verse”");
+  });
+
+  test("several: how many, and of what", () => {
+    const chapters = [region("m2", 0, 10, "A"), region("m3", 10, 20, "B"), region("m4", 20, 30, "C")];
+    assert.equal(describeMarksChange(form(intro), form(intro, ...chapters)), "added 3 regions");
+    assert.equal(describeMarksChange(form(intro, point("m2", 3, "x")), form()), "deleted 2 points");
+    assert.equal(describeMarksChange(form(intro, chapters[0]), form()), "deleted 2 marks");
+    assert.equal(
+      describeMarksChange(form(intro, chapters[0]), form({ ...intro, start: 5 }, { ...chapters[0], label: "Z" })),
+      "changed 2 marks",
+    );
+    assert.equal(describeMarksChange(form(intro), form(chapters[0])), "changed 2 marks");
   });
 });

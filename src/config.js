@@ -106,6 +106,10 @@ export const CONFIG = {
     jumpBackSeconds: 0.5,
   },
 
+  // Undo and redo (src/features/undo.js): the most steps kept back; older
+  // ones go.
+  undo: { limit: 200 },
+
   audio: {
     // Smoothing for volume and EQ changes, so they don't click.
     paramRampSeconds: 0.015,
