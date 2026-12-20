@@ -4498,10 +4498,11 @@ button.toast-close {
 }
 
 /* Quiet until wanted: a key's ✕ and the empty "+" (a second key) show on
-   the row under the pointer or with the focus. Opacity, not visibility,
+   the row under the pointer or with the focus; "Not here" (a key this
+   keyboard doesn't have, .missing) always shows. Opacity, not visibility,
    so Tab still reaches them, and shows them. */
 .shortcut-key-remove,
-.shortcut-slot:not(:first-child) .shortcut-key.empty:not(.waiting) {
+.shortcut-slot:not(:first-child) .shortcut-key.empty:not(.waiting, .missing) {
   opacity: 0;
   transition: opacity 0.12s;
 }

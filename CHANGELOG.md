@@ -43,6 +43,22 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-20: Fixes from a code review: All changes… opens the card's version, an edited shortcut stays in a search, Not here shows
+
+- **What:** three things `/code-review` found in today's work, each checked against the code first:
+  - **All changes…** (What's new) opens the release notes of the version the card names. It used to open the app's own version, so a build before a release ("What's new in 0.5.0" on 0.4.1) opened 0.4.1's notes. Until 0.5.0 is published its page is GitHub's "not found"; in a release the two versions are the same.
+  - **Settings › Shortcuts, with a search on:** a shortcut found by its key stays listed, with the focus, when you give it another key, and so does one that gives its key away with "Use it here". It used to vanish with its focused button, so the focus fell to the page.
+  - **"Not here"** (a usual key this keyboard doesn't have) shows in a second key's place too. Today's "quiet" rule hid it with the empty "+" until the row was pointed at.
+- **Why:** a code review of today's three commits. The first was there from the start; the other two came with the Shortcuts tab's new look.
+- **How:**
+  - the main process builds the link from `WHATS_NEW.version`;
+  - the search's matches are found when its text changes (`find`, a Set of ids in `shown`) and kept through redraws, rather than checked again against the keys at each one;
+  - a missing key's button has its own class, `missing`, which the quiet rule leaves out.
+- **Where:** `electron/main-log.js` (`app:open-release-notes`), `src/ui/shortcut-editor.js` (`shown`, `find`, `keySlot`), `style.css` ("Settings › Shortcuts"), the comments in `src/features/whats-new.js` and `electron/preload.js`; `tests/e2e/02-welcome.cjs`, `tests/e2e/26-custom-shortcuts.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=02,13,26 npm test`: 680 unit (2 skipped), 140 e2e, 48 smoke.
+  - New in 26: search "space", give Play / pause F8, and its row stays with the focus; a layout where the key beside Shift types a letter shows Loop the bar's second key as "Not here", at full opacity without pointing at the row. That check failed with the old rule (opacity 0).
+  - Changed in 02: All changes… expects the card's version.
+
 ## 2026-12-20: What's new in this version, on the welcome screen
 
 - **What:** a card under the welcome screen's drop area, "What's new in 0.5.0":

@@ -83,7 +83,12 @@ export function renderShortcutEditor(field, actions) {
   let note = null;
   let swallowUp = ""; // the code whose release still belongs to a recorded press
   let drawing = false;
-  let query = ""; // the search, lower case
+  // The search: the ids of the shortcuts it found, or null without one.
+  // Found when its text changes, and kept as keys are changed: a row found
+  // by its old key stays while it gets a new one (and so does the one that
+  // gave its key away), rather than vanishing with the focus.
+  /** @type {Set<string> | null} */
+  let shown = null;
   let confirming = false; // "Reset to default" is asking
 
   const table = () => /** @type {KeyedShortcut[]} */ (shortcutTable()).filter((shortcut) => shortcut.id);
@@ -225,6 +230,7 @@ export function renderShortcutEditor(field, actions) {
     if (missing) button.title = "Not on this keyboard: click to choose a key";
     button.classList.toggle("waiting", waiting);
     button.classList.toggle("empty", !binding || missing);
+    button.classList.toggle("missing", missing); // shown even where an empty "+" is quiet
     button.setAttribute("aria-pressed", String(waiting));
     button.ariaLabel = waiting
       ? `${nameOf(shortcut)}: press the new key`
@@ -333,10 +339,22 @@ export function renderShortcutEditor(field, actions) {
   }
 
   /** @param {KeyedShortcut} shortcut */
-  const matches = (shortcut) =>
-    !query ||
+  /** @param {KeyedShortcut} shortcut @param {string} query Lower case. */
+  const matches = (shortcut, query) =>
     nameOf(shortcut).toLowerCase().includes(query) ||
     current(shortcut).some((binding) => bindingText(binding).toLowerCase().includes(query));
+  /** @param {string} text */
+  function find(text) {
+    const query = text.trim().toLowerCase();
+    shown = query
+      ? new Set(
+          table()
+            .filter((shortcut) => matches(shortcut, query))
+            .map((shortcut) => shortcut.id),
+        )
+      : null;
+    draw();
+  }
 
   /* ---------- The bar: search, and Reset to default ---------- */
 
@@ -350,8 +368,7 @@ export function renderShortcutEditor(field, actions) {
   const searchBox = element("label", { className: "shortcut-search" }, search);
   searchBox.insertAdjacentHTML("afterbegin", `<svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>`);
   search.addEventListener("input", () => {
-    query = search.value.trim().toLowerCase();
-    draw();
+    find(search.value);
   });
   // Esc empties a search first; an empty one lets Esc close the dialog.
   search.addEventListener("keydown", (event) => {
@@ -359,8 +376,7 @@ export function renderShortcutEditor(field, actions) {
     event.preventDefault();
     event.stopPropagation();
     search.value = "";
-    query = "";
-    draw();
+    find("");
   });
 
   const count = element("span", { className: "shortcut-count" });
@@ -433,7 +449,7 @@ export function renderShortcutEditor(field, actions) {
     const groups = new Map();
     list.replaceChildren();
     for (const shortcut of shortcuts) {
-      if (!matches(shortcut)) continue;
+      if (shown && !shown.has(shortcut.id)) continue;
       if (!groups.has(shortcut.group)) {
         const rows = element("ul", { className: "shortcut-edit-list" });
         const heading = element("h3", {}, shortcut.group);

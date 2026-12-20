@@ -208,9 +208,8 @@ module.exports = async function (h) {
     await js(`welcomeNewsAll.click()`);
     await sleep(200);
     check(
-      "All changes… asks the main process for this version's release notes",
-      h.report.opened.at(-1) ===
-        `https://github.com/wiktor-rocks/earbee/releases/tag/v${require("../../package.json").version}`,
+      "All changes… asks the main process for the release notes of the version the card names",
+      h.report.opened.at(-1) === `https://github.com/wiktor-rocks/earbee/releases/tag/v${expected.version}`,
       JSON.stringify(h.report.opened),
     );
     await js(`welcomeNewsReport.click()`);

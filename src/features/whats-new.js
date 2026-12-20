@@ -4,7 +4,7 @@
  * version brings (src/core/whats-new.js, bundled with the app: no
  * network): "What's new in 0.5.0", the owner's note (when there is one),
  * one line per change, then "Tell me…" (Report a bug's dialog: an email
- * or a GitHub issue) and "All changes…" (this version's release notes in
+ * or a GitHub issue) and "All changes…" (the release notes of the version it names, in
  * the browser, opened by the main process: app:open-release-notes).
  *
  * It shows until its ✕ puts it away; then "What's new" in the welcome

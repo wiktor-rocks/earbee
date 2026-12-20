@@ -297,6 +297,52 @@ module.exports = async function (h) {
       JSON.stringify(saved()) === "{}",
     JSON.stringify({ two, back, saved: saved() }),
   );
+  // A search keeps what it found while a key is changed: Play / pause, found
+  // by its Space, stays listed, with the focus, once it has F8 instead. (It
+  // used to vanish with its focused button.)
+  await find("space");
+  await press("play.replay", 0);
+  key("F8");
+  await sleep(300);
+  const kept = await js(`({
+    listed: !!${row("play.replay")},
+    keys: [...(${row("play.replay")}?.querySelectorAll(".shortcut-key") ?? [])].map((k) => k.textContent),
+    focused: document.activeElement?.closest?.(".shortcut-edit-row")?.dataset.id ?? document.activeElement?.tagName,
+  })`);
+  check(
+    "a shortcut found by a search stays listed, with the focus, once its key is changed",
+    kept.listed && kept.keys[0] === "F8" && kept.focused === "play.replay",
+    JSON.stringify(kept),
+  );
+  await find("");
+  await resetAll();
+
+  // "Not here" (a usual key this keyboard doesn't have) always shows, even
+  // in a second key's place, where an empty "+" is quiet. Here \ is typed
+  // by its own key, and the key beside Shift types a letter: Loop the bar's
+  // second key isn't on this keyboard.
+  const notHere = await js(`(async () => {
+    Object.defineProperty(navigator, "keyboard", {
+      configurable: true,
+      value: { getLayoutMap: async () => new Map([["Backslash", "\\\\"], ["IntlBackslash", "q"]]) },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    document.activeElement?.blur();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const keys = [...document.querySelectorAll('#settings-shortcuts .shortcut-edit-row[data-id="loop.bar"] .shortcut-key')];
+    const seen = keys.map((k) => ({ text: k.textContent, slot: k.dataset.slot, opacity: getComputedStyle(k).opacity }));
+    delete navigator.keyboard; // back to the real one
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return seen;
+  })()`);
+  check(
+    "Not here shows in a second key's place too, without pointing at the row",
+    notHere.some((k) => k.text === "Not here" && k.slot === "1" && k.opacity === "1"),
+    JSON.stringify(notHere),
+  );
+
   await close();
   key("M");
   await sleep(200);
