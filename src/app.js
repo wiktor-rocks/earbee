@@ -104,7 +104,8 @@
  *                  email and GitHub links; the main process opens them),
  *                  whats-new (What's new in this version: its lines, the
  *                  owner's note, the release notes' link; filled in at
- *                  each release),
+ *                  each release), about (Settings › About's credits and
+ *                  the app's links, which the main process opens by name),
  *                  tuning (measuring a song's tuning, and the Fine that
  *                  brings it to another A), search-history (the From
  *                  YouTube dialog's past searches), undo (the history
@@ -174,7 +175,8 @@
  *                  an email or a GitHub issue), file-menu.js
  *                  (the File menu), recent.js (the recent files, on the
  *                  welcome screen and in that menu), whats-new.js (What's
- *                  new in this version, a card on the welcome screen), app-menu.js (a
+ *                  new in this version, a card on the welcome screen),
+ *                  about.js (Settings › About: version, links, credits), app-menu.js (a
  *                  Mac's menu bar: its commands, sent by
  *                  electron/app-menu.js), undo.js (undo and redo:
  *                  the one history, which features join with

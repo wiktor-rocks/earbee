@@ -21,12 +21,12 @@
 // Report a bug (src/features/report-bug.js) opens its email or its GitHub
 // issue here (report:open): the page names the way, and the link comes
 // from src/core/bug-report.js, so the page can't open any other. The
-// welcome screen's What's new opens its version's release notes here too
-// (app:open-release-notes), from src/core/whats-new.js: the version the
-// card names, which in a build before a release is newer than the app's.
+// same for the app's other links (app:open-link: Settings › About's, and
+// What's new's release notes): the page names one, and the URL comes from
+// src/core/about.js's linkFor.
 const util = require("util");
 const { reportLink } = require("../src/core/bug-report.js");
-const { releaseNotesLink, WHATS_NEW } = require("../src/core/whats-new.js");
+const { linkFor } = require("../src/core/about.js");
 const { CONFIG } = require("../src/config.js");
 
 /** @typedef {{ time: number, kind: "warning" | "error", text: string, detail?: string }} MainLogEntry */
@@ -214,8 +214,9 @@ function forwardStderr(child, name, { gapMs = CONFIG.notifications.stderrGapMs, 
  * page's own clipboard needs the window focused, and a bug report's copy
  * must work), and a bug report's email or issue (report:open: "email" or
  * "github"; resolves to whether it opened, so the page can show the
- * address instead), and the release notes What's new names, in the
- * browser (app:open-release-notes; resolves to whether it opened).
+ * address instead), and one of the app's links in the browser
+ * (app:open-link, by its name in src/core/about.js: "website",
+ * "release-notes", "credit:<id>"…; resolves to whether it opened).
  * @param {Electron.IpcMain} ipcMain
  * @param {ReturnType<typeof createMainLog>} log
  * @param {{ appInfo: () => object, clipboard: { writeText: (text: string) => void },
@@ -237,12 +238,14 @@ function handleMainLog(ipcMain, log, { appInfo, clipboard, openExternal }) {
       return false;
     }
   });
-  ipcMain.handle("app:open-release-notes", async () => {
+  ipcMain.handle("app:open-link", async (_event, name) => {
+    const url = linkFor(name);
+    if (!url) return false;
     try {
-      await openExternal(releaseNotesLink(WHATS_NEW.version)); // the card's version, not the app's
+      await openExternal(url);
       return true;
     } catch (error) {
-      console.warn("Couldn't open the release notes:", error);
+      console.warn(`Couldn't open ${url}:`, error);
       return false;
     }
   });

@@ -3,12 +3,13 @@
 // per section, one control per field (ui/pref-fields.js). A change applies
 // and is saved at once (ui/prefs.js); there's no OK or Cancel. The colour
 // theme is chosen here too (Settings › Theme); there's no other way. Last,
-// a tab that isn't a section: the notification log
+// two tabs that aren't sections: the notification log
 // (features/notification-log.js), with "Report a bug…" beside its Copy
-// (features/report-bug.js).
+// (features/report-bug.js), and About (features/about.js).
 import { SECTIONS } from "../prefs/index.js";
 import { $, element, onClick } from "../ui/dom.js";
 import { renderField } from "../ui/pref-fields.js";
+import { buildAbout } from "./about.js";
 import { buildNotificationLog } from "./notification-log.js";
 import { reportBugButton } from "./report-bug.js";
 import {
@@ -105,6 +106,7 @@ function build() {
     { id: "notifications", title: "Notifications", icon: "bell" },
     buildNotificationLog("settings-notifications", report ? [report] : []),
   );
+  addTab({ id: "about", title: "About", icon: "info" }, buildAbout("settings-about"));
   selectTab(sections()[0].id);
 }
 

@@ -763,7 +763,8 @@ body.dragging .welcome-hint {
   margin: 0 4px;
 }
 
-/* A button that reads as a link: What's new's "Tell me…" and "All changes…". */
+/* A button that reads as a link: What's new's "Tell me…" and "All changes…",
+   and Settings › About's links. */
 .link-button {
   display: inline;
   padding: 0;
@@ -1689,6 +1690,116 @@ body.dragging .welcome-hint {
 
 .settings-message:empty {
   display: none;
+}
+
+/* Settings › About (features/about.js): cards like the settings'. The
+   first has the bee, the name in the logo's font, what EarBee is and the
+   version; then version and system (with Copy), the links, what it's
+   built with, and the licence. The system's lines can be selected. */
+.pref-field.about-head {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+.about-logo {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px var(--aura-shadow));
+}
+
+.about-name {
+  margin: 0;
+  font: 400 26px/1.1 var(--display);
+}
+
+.about-name b {
+  color: var(--accent);
+  font-weight: inherit;
+}
+
+.about-tagline,
+.about-version {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.about-version {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.about-version:empty {
+  display: none;
+}
+
+.about-system {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 12.5px;
+  user-select: text;
+}
+
+.about-system dt {
+  color: var(--muted);
+}
+
+.about-system dd {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--num);
+  overflow-wrap: anywhere;
+}
+
+.about-links,
+.about-credits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.about-credits {
+  gap: 8px;
+}
+
+.about-credits li {
+  display: flex;
+  flex-direction: column;
+}
+
+.about-credit-name {
+  color: var(--text);
+}
+
+.about-credit-by,
+.about-credit-what {
+  color: var(--muted);
+}
+
+.about-credit-what {
+  font-size: 12px;
+}
+
+.about-text,
+.about-more {
+  margin: 0;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.about-links .report-bug {
+  margin-left: 2px;
 }
 
 /* Settings › Notifications (features/notification-log.js): the master

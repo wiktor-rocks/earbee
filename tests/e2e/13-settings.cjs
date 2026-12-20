@@ -41,8 +41,70 @@ module.exports = async function (h) {
         "Shortcuts",
         "Advanced",
         "Notifications",
+        "About",
       ]),
   );
+  // Settings › About (features/about.js): EarBee, its version and system
+  // (Copy), its links, what it's built with and its licence. Links go
+  // through the main process by name (the harness records them: h.report).
+  {
+    await tab("about");
+    await sleep(300);
+    const version = require("../../package.json").version;
+    const { CREDITS } = await import("../../src/core/about.js");
+    const about = await js(`(() => {
+      const panel = document.getElementById("settings-about");
+      return {
+        shown: panel.checkVisibility(),
+        name: panel.querySelector(".about-name").textContent,
+        tagline: panel.querySelector(".about-tagline").textContent,
+        version: panel.querySelector(".about-version").textContent,
+        system: [...panel.querySelectorAll(".about-system dt")].map((dt) => dt.textContent + "=" + dt.nextElementSibling.textContent),
+        credits: [...panel.querySelectorAll(".about-credits li")].length,
+        licence: panel.textContent.includes("under the MIT licence. © 2026 Wiktor Wieczorkiewicz."),
+        report: !!panel.querySelector(".about-links .report-bug"),
+      };
+    })()`);
+    check(
+      "About: the name, what it is, the version and system, every credit, the licence",
+      about.shown &&
+        about.name === "EarBee" &&
+        about.tagline === "A free, open-source player for transcribing music." &&
+        about.version === `Version ${version}` &&
+        about.system[0] === `EarBee=${version}` &&
+        about.system.some((line) => line.startsWith("Electron=")) &&
+        about.credits === CREDITS.length &&
+        about.licence &&
+        about.report,
+      JSON.stringify(about),
+    );
+    await shot("settings-about.png");
+    const before = h.report.opened.length;
+    for (const name of ["website", "source", "credit:wavesurfer", "licence"])
+      await js(`document.querySelector('#settings-about [data-link="${name}"]').click()`);
+    await sleep(300);
+    check(
+      "About's links ask the main process for their pages",
+      JSON.stringify(h.report.opened.slice(before)) ===
+        JSON.stringify([
+          "https://earbee.org/",
+          "https://github.com/wiktor-rocks/earbee",
+          "https://wavesurfer.xyz",
+          "https://github.com/wiktor-rocks/earbee/blob/main/LICENSE",
+        ]),
+      JSON.stringify(h.report.opened.slice(before)),
+    );
+    await js(`document.querySelector("#settings-about .about-copy").click()`);
+    await sleep(300);
+    const copied = String(await h.clipboardText());
+    check(
+      "About's Copy puts the version and system on the clipboard",
+      copied.startsWith(`EarBee ${version} · `) && copied.includes(" · Electron "),
+      copied,
+    );
+    await tab("general");
+  }
+
   // The dialog has one size: switching tabs, or fields showing and hiding,
   // never moves it or its tabs.
   {
@@ -51,7 +113,7 @@ module.exports = async function (h) {
         `(() => { const d = document.getElementById("settingsDialog").getBoundingClientRect(); const t = document.querySelector(".settings-tab").getBoundingClientRect(); const p = document.getElementById("settingsPanels"); return { dialog: [d.left, d.top, d.width, d.height].map(Math.round).join(), tab: [t.left, t.top].map(Math.round).join(), content: p.scrollHeight, shown: p.clientHeight }; })()`,
       );
     const seen = [];
-    for (const id of ["general", "theme", "waveform", "layout", "downloads", "advanced", "theme"]) {
+    for (const id of ["general", "theme", "waveform", "layout", "downloads", "advanced", "about", "theme"]) {
       await js(`document.getElementById("settings-tab-${id}").click()`);
       await sleep(100);
       seen.push({ id, ...(await layout()) });

@@ -43,6 +43,27 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-20: Settings › About
+
+- **What:** a last tab in Settings, **About** (an ⓘ icon), with no settings in it:
+  - the bee, "EarBee", "A free, open-source player for transcribing music." and the version;
+  - **Version and system:** EarBee's version, the system, Electron and Chromium, with **Copy** (one line, as a copied log starts);
+  - **Links:** earbee.org, the source code on GitHub, the release notes What's new names, contact@earbee.org, and Report a bug…;
+  - **Built with:** the eleven things EarBee is built on, as THIRD_PARTY_NOTICES.md lists them, each with what it's for and its licence, its name a link to its site; then "All the notices";
+  - **Licence:** MIT, © 2026 Wiktor Wieczorkiewicz, and "Read the licence".
+- **Why:** the owner asked for an About section in Settings with EarBee's information, and chose all four parts (version and system, links, credits, licence) on 2026-12-20.
+- **How:**
+  - the text and the credits are data in `src/core/about.js` (`TAGLINE`, `LICENCE`, `CREDITS`);
+  - every link is opened by the main process by its name (`app:open-link`, `linkFor`: "website", "email", "source", "licence", "notices", "release-notes", "credit:<id>"), so the page never names a URL. This replaces What's new's own `app:open-release-notes`; its All changes… now asks for "release-notes";
+  - the version and system come from `app:info`, as a copied log's first line does (`appInfoLine`, now shared from `features/notification-log.js`, with `copyText`);
+  - outside Electron the links are plain text, and the system's card is hidden.
+  - Also: THIRD_PARTY_NOTICES.md says ONNX Runtime runs the beat **and stem** models (`electron/stems/process.js` uses it too).
+- **Where:** `src/core/about.js` (new), `src/features/about.js` (new, `buildAbout`), `src/features/settings.js` (the tab), `src/features/notification-log.js` (`appInfoLine`, `copyText`), `src/features/whats-new.js`, `electron/main-log.js` (`app:open-link`), `electron/preload.js` (`openLink`), `index.html` (`#i-info`), `style.css` ("Settings dialog": Settings › About; the link buttons' comment), `src/app.js` (its file map), `docs/glossary.md`, THIRD_PARTY_NOTICES.md; `tests/unit/about.test.mjs` (new), `tests/e2e/13-settings.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=02,13 npm test`: 684 unit (2 skipped), 75 e2e, 48 smoke.
+  - New: the links by name, unknown names opening nothing, the credits complete and each one in THIRD_PARTY_NOTICES.md (unit); in 13, the About tab last, its name, tagline, version, system lines, every credit and the licence, four links asking the main process for their pages, and Copy putting the version and system on the clipboard; in 02, All changes… through the new link.
+  - Screenshot looked at: `settings-about.png` (dark).
+  - Not tried by hand in `npm start`.
+
 ## 2026-12-20: Fixes from a code review: All changes… opens the card's version, an edited shortcut stays in a search, Not here shows
 
 - **What:** three things `/code-review` found in today's work, each checked against the code first:

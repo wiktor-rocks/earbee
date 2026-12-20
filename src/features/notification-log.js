@@ -74,25 +74,33 @@ const keyOf = (entry) => `${entry.kind}|${entry.text}|${entry.detail?.length ?? 
 const SYSTEMS = { linux: "Linux", win32: "Windows", darwin: "macOS (Darwin)" };
 
 /**
- * The lines above a copied log: EarBee's version and the system (from the
- * main process), and when and from where it was copied.
- * @param {string} from
- * @returns {Promise<string[]>}
+ * EarBee's version and the system, from the main process, as one line
+ * ("EarBee 0.5.0 · Linux 6.12 (x64) · Electron 44.12.1 · Chrome …"); the
+ * browser's own description outside Electron. Also Settings › About's.
+ * @returns {Promise<string>}
  */
-async function header(from) {
+export async function appInfoLine() {
   const bridge = /** @type {any} */ (window).earbee;
-  let app = "EarBee";
   try {
     const info = await bridge?.appInfo();
     if (info) {
       const system = `${SYSTEMS[info.platform] ?? info.platform} ${info.osRelease} (${info.arch})`;
-      app = `EarBee ${info.version} · ${system} · Electron ${info.electron} · Chrome ${info.chrome}`;
+      return `EarBee ${info.version} · ${system} · Electron ${info.electron} · Chrome ${info.chrome}`;
     }
   } catch {
     // No main process to ask: the browser's own description, below.
   }
-  if (app === "EarBee") app = `EarBee · ${navigator.userAgent}`;
-  return [app, `Copied ${stamp(Date.now())}, from ${from} (oldest first)`];
+  return `EarBee · ${navigator.userAgent}`;
+}
+
+/**
+ * The lines above a copied log: EarBee's version and the system, and when
+ * and from where it was copied.
+ * @param {string} from
+ * @returns {Promise<string[]>}
+ */
+async function header(from) {
+  return [await appInfoLine(), `Copied ${stamp(Date.now())}, from ${from} (oldest first)`];
 }
 
 /**
@@ -102,7 +110,15 @@ async function header(from) {
  * @param {string} [from] where it was copied from, for its header
  */
 export async function copyLog(from = "Settings › Notifications") {
-  const text = formatLog(notificationLog({ fresh: true }), await header(from));
+  await copyText(formatLog(notificationLog({ fresh: true }), await header(from)));
+}
+
+/**
+ * Text onto the clipboard: the main process's (it doesn't need the window
+ * focused), the browser's outside Electron. Also Settings › About's Copy.
+ * @param {string} text
+ */
+export async function copyText(text) {
   const bridge = /** @type {any} */ (window).earbee;
   if (bridge?.copyText) await bridge.copyText(text);
   else await navigator.clipboard.writeText(text);

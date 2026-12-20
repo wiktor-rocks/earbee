@@ -5,7 +5,7 @@
  * network): "What's new in 0.5.0", the owner's note (when there is one),
  * one line per change, then "Tell me…" (Report a bug's dialog: an email
  * or a GitHub issue) and "All changes…" (the release notes of the version it names, in
- * the browser, opened by the main process: app:open-release-notes).
+ * the browser, opened by the main process: app:open-link, "release-notes").
  *
  * It shows until its ✕ puts it away; then "What's new" in the welcome
  * screen's corner brings it back. Closing it remembers the version
@@ -24,7 +24,7 @@ export function bindWhatsNew() {
   const card = $("welcomeNews");
   const reopen = $("welcomeNewsButton");
   const close = $("welcomeNewsClose");
-  /** @type {{ openReleaseNotes?: () => Promise<boolean> } | undefined} */
+  /** @type {{ openLink?: (name: string) => Promise<boolean> } | undefined} */
   const bridge = /** @type {any} */ (window).earbee;
 
   $("welcomeNewsTitle").textContent = `What's new in ${WHATS_NEW.version}`;
@@ -34,12 +34,12 @@ export function bindWhatsNew() {
   $("welcomeNewsList").replaceChildren(...WHATS_NEW.items.map((item) => element("li", {}, item)));
 
   // The foot: what this window can open.
-  const canOpenNotes = Boolean(bridge?.openReleaseNotes);
+  const canOpenNotes = Boolean(bridge?.openLink);
   $("welcomeNewsTell").hidden = !canReportBug;
   $("welcomeNewsAll").hidden = !canOpenNotes;
   $("welcomeNewsSep").hidden = !(canReportBug && canOpenNotes);
   onClick($("welcomeNewsReport"), () => reportBugFrom($("welcomeNewsReport")));
-  onClick($("welcomeNewsAll"), () => bridge.openReleaseNotes());
+  onClick($("welcomeNewsAll"), () => bridge.openLink("release-notes"));
 
   /** @param {boolean} shown */
   function show(shown) {
