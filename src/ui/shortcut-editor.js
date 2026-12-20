@@ -18,8 +18,13 @@
  *     system keeps (CONFIG.shortcuts.reserved: Tab, copy, paste…).
  *   - A key another shortcut has: the row asks whether to take it. Yes
  *     leaves the other shortcut without it.
- *   - ↺ puts one shortcut back; the field's own Reset (ui/pref-fields.js),
- *     all of them.
+ *   - ↺ puts one shortcut back. The bar on top (it stays while the list
+ *     scrolls) has a search, by a shortcut's name or its keys, and "Reset
+ *     to default", which asks first and then puts every shortcut back;
+ *     the field's usual Reset (ui/pref-fields.js) is left out for it.
+ *   - A changed shortcut's keys are in the accent colour, and its group's
+ *     heading counts them. A key's ✕ and the empty "+" show only on the
+ *     row under the pointer or with the focus.
  *
  * Only the shortcuts that differ from their usual keys are stored. The
  * table (with the keys in use) comes from ui/key-layout.js, which
@@ -65,6 +70,8 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "OS", 
  */
 export function renderShortcutEditor(field, actions) {
   const root = element("div", { className: "shortcut-editor" });
+  // The groups of rows: what draw() rebuilds. The bar above it is built once.
+  const list = element("div", { className: "shortcut-edit-lists" });
   /** @type {Record<string, Binding[]>} */
   let custom = {};
   /** @type {{ id: string, slot: number } | null} */
@@ -76,6 +83,8 @@ export function renderShortcutEditor(field, actions) {
   let note = null;
   let swallowUp = ""; // the code whose release still belongs to a recorded press
   let drawing = false;
+  let query = ""; // the search, lower case
+  let confirming = false; // "Reset to default" is asking
 
   const table = () => /** @type {KeyedShortcut[]} */ (shortcutTable()).filter((shortcut) => shortcut.id);
   /** @param {string} id */
@@ -252,6 +261,7 @@ export function renderShortcutEditor(field, actions) {
   /** @param {KeyedShortcut} shortcut */
   function row(shortcut) {
     const keys = current(shortcut);
+    const isChanged = !shortcut.fixed && changed(shortcut);
     const cells = element("span", { className: "shortcut-keys" });
     if (shortcut.fixed) {
       const fixed = element("span", { className: "shortcut-fixed" });
@@ -268,7 +278,7 @@ export function renderShortcutEditor(field, actions) {
       "↺",
     );
     reset.ariaLabel = `${nameOf(shortcut)}: back to its usual keys`;
-    reset.hidden = shortcut.fixed || !changed(shortcut);
+    reset.hidden = !isChanged;
     reset.addEventListener(
       "click",
       guarded(() => {
@@ -284,6 +294,7 @@ export function renderShortcutEditor(field, actions) {
       reset,
     );
     item.dataset.id = shortcut.id;
+    item.classList.toggle("changed", isChanged);
     if (note?.id === shortcut.id) item.append(noteOf(shortcut));
     return item;
   }
@@ -321,27 +332,127 @@ export function renderShortcutEditor(field, actions) {
     return text;
   }
 
+  /** @param {KeyedShortcut} shortcut */
+  const matches = (shortcut) =>
+    !query ||
+    nameOf(shortcut).toLowerCase().includes(query) ||
+    current(shortcut).some((binding) => bindingText(binding).toLowerCase().includes(query));
+
+  /* ---------- The bar: search, and Reset to default ---------- */
+
+  const search = element("input", {
+    type: "search",
+    className: "shortcut-search-input",
+    placeholder: "Find a shortcut or key",
+    ariaLabel: "Find a shortcut or key",
+    spellcheck: false,
+  });
+  const searchBox = element("label", { className: "shortcut-search" }, search);
+  searchBox.insertAdjacentHTML("afterbegin", `<svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>`);
+  search.addEventListener("input", () => {
+    query = search.value.trim().toLowerCase();
+    draw();
+  });
+  // Esc empties a search first; an empty one lets Esc close the dialog.
+  search.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !search.value) return;
+    event.preventDefault();
+    event.stopPropagation();
+    search.value = "";
+    query = "";
+    draw();
+  });
+
+  const count = element("span", { className: "shortcut-count" });
+  const resetAll = element("button", { type: "button", className: "small shortcut-reset-all" }, "Reset to default");
+  resetAll.title = "Put every shortcut back to its usual keys (asks first)";
+  resetAll.addEventListener("click", () => {
+    confirming = true;
+    draw();
+    cancel.focus();
+  });
+  const question = element("span", { className: "shortcut-confirm-text" });
+  const confirm = element("button", { type: "button", className: "small primary" }, "Reset all");
+  const cancel = element("button", { type: "button", className: "small" }, "Cancel");
+  const asking = element("span", { className: "shortcut-confirm", role: "alertdialog" }, question, confirm, cancel);
+  asking.ariaLabel = "Reset every shortcut";
+  const stopAsking = () => {
+    confirming = false;
+    draw();
+    resetAll.focus();
+  };
+  confirm.addEventListener(
+    "click",
+    guarded(async () => {
+      confirming = false;
+      note = null;
+      await actions.reset();
+      draw();
+      search.focus();
+    }),
+  );
+  cancel.addEventListener("click", stopAsking);
+  // Esc answers no, without closing the dialog.
+  asking.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopAsking();
+  });
+  const bar = element(
+    "div",
+    { className: "shortcut-bar" },
+    searchBox,
+    element("span", { className: "shortcut-bar-end" }, count, resetAll, asking),
+  );
+  root.append(bar, list);
+
+  // The bar as things are: how many are changed, and whether it's asking.
+  /** @param {number} changedCount */
+  function drawBar(changedCount) {
+    if (!changedCount) confirming = false; // nothing left to reset (another window did it)
+    count.textContent = changedCount ? `${changedCount} changed` : "";
+    resetAll.disabled = !changedCount;
+    resetAll.hidden = confirming;
+    count.hidden = confirming;
+    searchBox.hidden = confirming; // the question has the whole bar
+    asking.hidden = !confirming;
+    question.textContent = `Put ${changedCount === 1 ? "the changed shortcut" : `the ${changedCount} changed shortcuts`} back to ${changedCount === 1 ? "its" : "their"} usual keys?`;
+  }
+
   function draw() {
     // Where the focus was, to give it back to the same button once redrawn.
     const focused = /** @type {HTMLElement | null} */ (
-      root.contains(document.activeElement) ? document.activeElement : null
+      list.contains(document.activeElement) ? document.activeElement : null
     );
     const again = focused?.dataset.id ? `[data-id="${focused.dataset.id}"][data-slot="${focused.dataset.slot}"]` : "";
     drawing = true;
+    const shortcuts = table();
+    drawBar(shortcuts.filter((shortcut) => !shortcut.fixed && changed(shortcut)).length);
+    /** @type {Map<string, { list: HTMLElement, heading: HTMLElement, changed: number }>} */
     const groups = new Map();
-    root.replaceChildren();
-    for (const shortcut of table()) {
+    list.replaceChildren();
+    for (const shortcut of shortcuts) {
+      if (!matches(shortcut)) continue;
       if (!groups.has(shortcut.group)) {
-        const list = element("ul", { className: "shortcut-edit-list" });
-        groups.set(shortcut.group, list);
-        root.append(element("section", { className: "shortcut-edit-group" }, element("h3", {}, shortcut.group), list));
+        const rows = element("ul", { className: "shortcut-edit-list" });
+        const heading = element("h3", {}, shortcut.group);
+        groups.set(shortcut.group, { list: rows, changed: 0, heading });
+        list.append(element("section", { className: "shortcut-edit-group" }, heading, rows));
       }
-      groups.get(shortcut.group).append(row(shortcut));
+      const group = groups.get(shortcut.group);
+      group.list.append(row(shortcut));
+      if (!shortcut.fixed && changed(shortcut)) group.changed++;
     }
+    for (const group of groups.values())
+      if (group.changed)
+        group.heading.append(element("span", { className: "shortcut-group-changed" }, ` · ${group.changed} changed`));
+    if (!groups.size)
+      list.append(element("p", { className: "shortcut-none" }, `No shortcut matches “${search.value.trim()}”.`));
     const target = recording
-      ? root.querySelector(`[data-id="${recording.id}"][data-slot="${recording.slot}"]`)
+      ? list.querySelector(`[data-id="${recording.id}"][data-slot="${recording.slot}"]`)
       : again
-        ? root.querySelector(again)
+        ? list.querySelector(again)
         : null;
     /** @type {HTMLElement | null} */ (target)?.focus();
     drawing = false;
@@ -350,6 +461,7 @@ export function renderShortcutEditor(field, actions) {
   onKeysChange(draw);
   return {
     element: root,
+    ownsReset: true, // "Reset to default" in the bar, which asks first
     /** @param {Record<string, any>} values */
     update(values) {
       custom = values[field.key] ?? {};

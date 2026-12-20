@@ -377,7 +377,8 @@ const advancedSection = defineSection({
 
 // Settings › Shortcuts: the user's own keys for the shortcuts (GitHub #6).
 // Its one field is the whole list (ui/shortcut-editor.js), applied by
-// features/custom-shortcuts.js; its Reset puts every shortcut back.
+// features/custom-shortcuts.js; its "Reset to default" (in the list's bar,
+// asking first) puts every shortcut back.
 const shortcutsSection = defineSection({
   id: "shortcuts",
   title: "Shortcuts",

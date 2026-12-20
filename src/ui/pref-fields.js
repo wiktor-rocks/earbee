@@ -18,7 +18,11 @@ import { renderShortcutEditor } from "./shortcut-editor.js";
  * @property {() => Promise<void>} reset
  * @property {() => Promise<void>} chooseFolder
  * @property {string} [defaultPath] What a folder's null means.
- * @typedef {{ element: HTMLElement, update: (values: Record<string, any>) => void }} Rendered
+ * @typedef {object} Rendered
+ * @property {HTMLElement} element
+ * @property {(values: Record<string, any>) => void} update
+ * @property {boolean} [ownsReset] The control has its own Reset (Settings ›
+ *   Shortcuts' "Reset to default", which asks first): the field's is left out.
  */
 
 /** Colour squares previewing a theme. @param {string[]} colors */
@@ -162,7 +166,8 @@ const RENDERERS = {
 
 /**
  * One setting: its label, help, control and Reset button. Hidden while its
- * visibleWhen() says so; Reset shows only when it isn't at its default.
+ * visibleWhen() says so; Reset shows only when it isn't at its default, and
+ * not at all for a control with its own (`ownsReset`).
  * @param {Field} field
  * @param {FieldActions} actions
  * @returns {Rendered}
@@ -186,7 +191,7 @@ export function renderField(field, actions) {
       "div",
       { className: "pref-head" },
       element("span", { id: `${id}-label`, className: "pref-label" }, field.label),
-      reset,
+      ...(control.ownsReset ? [] : [reset]),
       ...(inHead ? [control.element] : []),
     ),
     ...(field.help ? [helpText(field.help)] : []),

@@ -43,6 +43,27 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-20: Settings › Shortcuts: a bar with search and Reset to default, quieter rows, changed ones marked
+
+- **What:** Settings › Shortcuts has a bar on top that stays while the list scrolls:
+  - a search field ("Find a shortcut or key") that keeps the rows whose name or keys hold the text, and says "No shortcut matches …" when none do; Esc empties it before it closes the dialog;
+  - how many shortcuts are changed ("3 changed");
+  - **Reset to default**, always there, greyed out while nothing is changed. A click asks first, in the bar: "Put the 3 changed shortcuts back to their usual keys?" with Reset all and Cancel. The focus is on Cancel, and Esc answers no.
+
+  The field's old Reset, beside its title (which reset everything without asking and scrolled away), is gone. A changed shortcut's keys are in the accent colour, and its group's heading says how many are changed ("Marks · 1 changed"). A key's ✕ and the empty "+" for a second key show only on the row under the pointer or with the focus. The key columns are a little narrower.
+
+- **Why:** the owner's two additions to the list of what users asked for (2026-12-18): a Reset to default that asks if you're sure, and work on how the tab looks. The owner picked the bar on top, the quieter rows and the changed ones standing out, with the question asked in place (2026-12-20).
+- **How:**
+  - the editor's root holds the bar, built once, and the list, which `draw()` rebuilds. So the search keeps its text and focus while the list redraws, and the bar shows the count and the question each time;
+  - the bar is `position: sticky` in the dialog's scrolling panel (`top: -16px`, the panel's top padding), in the card's colour;
+  - a control can now say it has its own Reset (`ownsReset` on `Rendered`), and `renderField` then leaves the field's Reset out;
+  - the ✕ and "+" fade with opacity, not visibility, so Tab still reaches them and shows them.
+- **Where:** `src/ui/shortcut-editor.js` (`renderShortcutEditor`: the bar, `drawBar`, `matches`, `draw`), `src/ui/pref-fields.js` (`Rendered`, `renderField`), `src/prefs/index.js` (the comment above `shortcutsSection`), `style.css` ("Settings › Shortcuts"); `tests/e2e/26-custom-shortcuts.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=13,26 npm test`: 677 unit (2 skipped), 96 e2e, 48 smoke.
+  - New in 26: Reset to default greyed out with nothing changed, and no Reset beside the title; a changed row, its heading and the bar's count; the ✕ only on the focused row; the search by name and by key, nothing found, Esc empties it; the bar still at the panel's top when scrolled to the end; Reset to default asks, Cancel is focused, and Esc and Cancel keep the keys. The earlier checks reset through Reset all.
+  - Screenshots looked at: `26-custom-shortcuts.png`, `-reset.png`, `-light.png`.
+  - Not tried by hand in `npm start`: the hover, and Tab through a row.
+
 ## 2026-12-20: Play starts at the loop's start (a setting, Settings › Playback)
 
 - **What:** a new Settings section, **Playback**, after General, with one setting, "Play from the loop's start", off at first. On, with the loop on, playback started from outside the loop (Space, the Play button, Enter, comma, holding Z) starts at the loop's start; the green start point and the ▶ readout show it there. Off, as before: playback starts where it is, and the loop catches it once it gets there. Clicking outside the loop while playing still plays from there, and `[` still puts the loop's start at the start point you chose.

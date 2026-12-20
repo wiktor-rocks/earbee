@@ -3,7 +3,9 @@
 // press; the new key works and the old one doesn't, everywhere its label is
 // shown too; a key another shortcut has is asked about, then taken; the
 // standard keys and the system's are refused; Esc stops waiting without
-// closing the dialog; ↺ and Reset put the keys back. Then what a code review
+// closing the dialog; ↺ and Reset to default (which asks first) put the keys
+// back; the bar on top (search, the count, Reset), changed shortcuts marked,
+// the quiet ✕ and "+". Then what a code review
 // found: a symbol at a letter's place (AZERTY ,) is kept as that symbol; a
 // held key is let go when ⌘ goes up or the window loses focus; a menu command
 // waits while the page's own file picker is up; a key that moves in a text
@@ -38,6 +40,34 @@ module.exports = async function (h) {
     await js(`document.getElementById("settings-tab-shortcuts").click()`);
     await sleep(100);
   };
+  // Settings › Shortcuts' bar.
+  const bar = `document.querySelector("#settings-shortcuts .shortcut-bar")`;
+  const barShown = () =>
+    js(`(() => {
+      const bar = ${bar};
+      const button = bar.querySelector(".shortcut-reset-all");
+      return {
+        disabled: button.disabled,
+        button: !button.hidden,
+        count: bar.querySelector(".shortcut-count").textContent,
+        asking: !bar.querySelector(".shortcut-confirm").hidden,
+        question: bar.querySelector(".shortcut-confirm-text").textContent,
+      };
+    })()`);
+  const resetAll = async () => {
+    await js(`${bar}.querySelector(".shortcut-reset-all").click()`);
+    await sleep(100);
+    await js(`${bar}.querySelector(".shortcut-confirm .primary").click()`);
+    await sleep(300);
+  };
+  const find = async (text) => {
+    await js(
+      `(() => { const input = ${bar}.querySelector("input"); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event("input")); input.focus(); })()`,
+    );
+    await sleep(100);
+  };
+  const rowsShown = () =>
+    js(`[...document.querySelectorAll("#settings-shortcuts .shortcut-edit-row")].map((row) => row.dataset.id)`);
   const close = async () => {
     await js(`document.getElementById("settingsDialog").close()`);
     await sleep(200);
@@ -48,6 +78,16 @@ module.exports = async function (h) {
 
   // The tab: every shortcut, the standard ones without buttons.
   await openTab();
+  const untouched = await barShown();
+  check(
+    "Reset to default is there, greyed out with nothing changed; no Reset beside the title",
+    untouched.disabled &&
+      untouched.button &&
+      untouched.count === "" &&
+      !untouched.asking &&
+      !(await js(`!!document.querySelector('#settings-shortcuts [data-key="keys"] .pref-reset')`)),
+    JSON.stringify(untouched),
+  );
   const save = await shown("file.save");
   check(
     "Settings › Shortcuts lists them; Save is standard, without a button",
@@ -72,7 +112,110 @@ module.exports = async function (h) {
         JSON.stringify([{ code: "KeyK", letter: "k", ctrl: false, shift: false }]),
     JSON.stringify({ waiting, after, saved: saved() }),
   );
+  const marked = await js(`({
+    changed: ${row("marks.point")}.classList.contains("changed"),
+    others: document.querySelectorAll("#settings-shortcuts .shortcut-edit-row.changed").length,
+    heading: ${row("marks.point")}.closest(".shortcut-edit-group").querySelector("h3").textContent,
+    colour:
+      getComputedStyle(${row("marks.point")}.querySelector(".shortcut-key")).color !==
+      getComputedStyle(${row("marks.region")}.querySelector(".shortcut-key")).color,
+  })`);
+  const changedBar = await barShown();
+  check(
+    "a changed shortcut stands out: its row, its group's heading, the bar's count",
+    marked.changed &&
+      marked.others === 1 &&
+      marked.heading === "Marks · 1 changed" &&
+      marked.colour &&
+      changedBar.count === "1 changed" &&
+      !changedBar.disabled,
+    JSON.stringify({ marked, changedBar }),
+  );
+
+  // Quiet rows: a key's ✕ shows on the row with the focus, not on others.
+  await js(`${row("marks.point")}.querySelector(".shortcut-key").focus()`);
+  await sleep(250);
+  const opacity = (id) => js(`getComputedStyle(${row(id)}.querySelector(".shortcut-key-remove")).opacity`);
+  const quiet = { focused: await opacity("marks.point"), other: await opacity("loop.end") };
+  check(
+    "a key's ✕ shows only on the row with the focus",
+    quiet.focused === "1" && quiet.other === "0",
+    JSON.stringify(quiet),
+  );
+
+  // The search: by name, by key, nothing found; Esc empties it, the dialog stays.
+  await find("loop");
+  const byName = await rowsShown();
+  await find("keypad");
+  const byKey = await rowsShown();
+  await find("zzz");
+  const none = await js(`document.querySelector("#settings-shortcuts .shortcut-none")?.textContent ?? ""`);
+  key("Escape");
+  await sleep(200);
+  const cleared = {
+    open: await isOpen(),
+    value: await js(`${bar}.querySelector("input").value`),
+    rows: (await rowsShown()).length,
+  };
+  check(
+    "the search finds by name and by key; nothing found says so; Esc empties it, Settings stays open",
+    byName.length > 5 &&
+      byName.includes("loop.toggle") &&
+      !byName.includes("marks.point") &&
+      byKey.includes("loop.double") &&
+      byKey.includes("loop.halve") &&
+      none === "No shortcut matches “zzz”." &&
+      cleared.open &&
+      cleared.value === "" &&
+      cleared.rows > 30,
+    JSON.stringify({ byName, byKey, none, cleared }),
+  );
+
+  // The bar stays on top while the list scrolls.
+  const stuck = await js(`(() => {
+    const panels = document.getElementById("settingsPanels");
+    panels.scrollTop = panels.scrollHeight;
+    return { bar: ${bar}.getBoundingClientRect().top, panels: panels.getBoundingClientRect().top, scrolled: panels.scrollTop };
+  })()`);
+  check(
+    "the bar stays at the top of the panel when the list scrolls",
+    stuck.scrolled > 500 && Math.abs(stuck.bar - stuck.panels) < 2,
+    JSON.stringify(stuck),
+  );
   await shot("26-custom-shortcuts.png");
+
+  // Reset to default asks first: Cancel (and Esc) keep the keys.
+  await js(`${bar}.querySelector(".shortcut-reset-all").click()`);
+  await sleep(100);
+  const asking = await barShown();
+  const cancelFocused = await js(`document.activeElement.textContent === "Cancel"`);
+  await shot("26-custom-shortcuts-reset.png");
+  await js(`earbee.prefs.set("theme", "choice", "earbee-light")`);
+  await sleep(300);
+  await shot("26-custom-shortcuts-light.png");
+  await js(`earbee.prefs.reset("theme")`);
+  await sleep(300);
+  key("Escape");
+  await sleep(200);
+  const afterEsc = { bar: await barShown(), open: await isOpen(), keys: (await shown("marks.point")).keys };
+  await js(`${bar}.querySelector(".shortcut-reset-all").click()`);
+  await sleep(100);
+  await js(`[...${bar}.querySelectorAll(".shortcut-confirm button")].find((b) => b.textContent === "Cancel").click()`);
+  await sleep(200);
+  check(
+    "Reset to default asks first, Cancel focused; Esc and Cancel keep the keys",
+    asking.asking &&
+      !asking.button &&
+      asking.question === "Put the changed shortcut back to its usual keys?" &&
+      cancelFocused &&
+      !afterEsc.bar.asking &&
+      afterEsc.open &&
+      afterEsc.keys[0] === "K" &&
+      (await shown("marks.point")).keys[0] === "K" &&
+      JSON.stringify(saved()["marks.point"]) ===
+        JSON.stringify([{ code: "KeyK", letter: "k", ctrl: false, shift: false }]),
+    JSON.stringify({ asking, cancelFocused, afterEsc }),
+  );
   await close();
   const before = await marks();
   key("M");
@@ -144,8 +287,7 @@ module.exports = async function (h) {
   await js(`${row("marks.point")}.querySelector(".shortcut-reset").click()`);
   await sleep(300);
   const back = await shown("marks.point");
-  await js(`document.querySelector('#settings-shortcuts [data-key="keys"] .pref-reset').click()`);
-  await sleep(300);
+  await resetAll();
   check(
     "a second key; ↺ puts one shortcut back, Reset all of them",
     two.join() === "L,N" &&
@@ -175,8 +317,7 @@ module.exports = async function (h) {
         JSON.stringify([{ code: "KeyM", char: ",", ctrl: false, shift: false }]),
     JSON.stringify({ azerty, saved: saved() }),
   );
-  await js(`document.querySelector('#settings-shortcuts [data-key="keys"] .pref-reset').click()`);
-  await sleep(300);
+  await resetAll();
   await close();
 
   // Z held plays; a release that never comes is made up when the window
@@ -248,8 +389,7 @@ module.exports = async function (h) {
   await sleep(200);
   const outside = await pos();
   await openTab();
-  await js(`document.querySelector('#settings-shortcuts [data-key="keys"] .pref-reset').click()`);
-  await sleep(300);
+  await resetAll();
   await close();
   check(
     "Ctrl+← set as Step back steps back, but in a text field it moves a word back",
