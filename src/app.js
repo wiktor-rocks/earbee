@@ -102,6 +102,9 @@
  *                  notification-log (the log's entries and its copied
  *                  text), bug-report (where Report a bug sends: the
  *                  email and GitHub links; the main process opens them),
+ *                  whats-new (What's new in this version: its lines, the
+ *                  owner's note, the release notes' link; filled in at
+ *                  each release),
  *                  tuning (measuring a song's tuning, and the Fine that
  *                  brings it to another A), search-history (the From
  *                  YouTube dialog's past searches), undo (the history
@@ -170,7 +173,8 @@
  *                  and in Settings › Notifications: copies the log, then
  *                  an email or a GitHub issue), file-menu.js
  *                  (the File menu), recent.js (the recent files, on the
- *                  welcome screen and in that menu), app-menu.js (a
+ *                  welcome screen and in that menu), whats-new.js (What's
+ *                  new in this version, a card on the welcome screen), app-menu.js (a
  *                  Mac's menu bar: its commands, sent by
  *                  electron/app-menu.js), undo.js (undo and redo:
  *                  the one history, which features join with
@@ -394,6 +398,7 @@ import { bindSettings, isSettingsOpen } from "./features/settings.js";
 import { bindReportBug, isReportOpen } from "./features/report-bug.js";
 import { bindFileMenu, isFileMenuOpen } from "./features/file-menu.js";
 import { bindRecent } from "./features/recent.js";
+import { bindWhatsNew } from "./features/whats-new.js";
 import { bindAppMenu } from "./features/app-menu.js";
 import { redo, undo } from "./features/undo.js";
 import {
@@ -903,6 +908,7 @@ function start() {
   const recentShown = bindRecent();
   bindSettings();
   bindReportBug();
+  bindWhatsNew(); // What's new, on the welcome screen
   bindMarks();
   bindBeats();
   bindTuning(); // Tuning (src/features/tuning.js)

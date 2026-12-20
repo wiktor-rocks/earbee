@@ -20,9 +20,12 @@
 //
 // Report a bug (src/features/report-bug.js) opens its email or its GitHub
 // issue here (report:open): the page names the way, and the link comes
-// from src/core/bug-report.js, so the page can't open any other.
+// from src/core/bug-report.js, so the page can't open any other. The
+// welcome screen's What's new opens this version's release notes here too
+// (app:open-release-notes), from src/core/whats-new.js.
 const util = require("util");
 const { reportLink } = require("../src/core/bug-report.js");
+const { releaseNotesLink } = require("../src/core/whats-new.js");
 const { CONFIG } = require("../src/config.js");
 
 /** @typedef {{ time: number, kind: "warning" | "error", text: string, detail?: string }} MainLogEntry */
@@ -210,7 +213,8 @@ function forwardStderr(child, name, { gapMs = CONFIG.notifications.stderrGapMs, 
  * page's own clipboard needs the window focused, and a bug report's copy
  * must work), and a bug report's email or issue (report:open: "email" or
  * "github"; resolves to whether it opened, so the page can show the
- * address instead).
+ * address instead), and this version's release notes in the browser
+ * (app:open-release-notes, from What's new; resolves to whether it opened).
  * @param {Electron.IpcMain} ipcMain
  * @param {ReturnType<typeof createMainLog>} log
  * @param {{ appInfo: () => object, clipboard: { writeText: (text: string) => void },
@@ -229,6 +233,15 @@ function handleMainLog(ipcMain, log, { appInfo, clipboard, openExternal }) {
       return true;
     } catch (error) {
       console.warn(`Couldn't open the bug report's ${way === "email" ? "email" : "page"}:`, error);
+      return false;
+    }
+  });
+  ipcMain.handle("app:open-release-notes", async () => {
+    try {
+      await openExternal(releaseNotesLink(/** @type {any} */ (appInfo()).version));
+      return true;
+    } catch (error) {
+      console.warn("Couldn't open the release notes:", error);
       return false;
     }
   });

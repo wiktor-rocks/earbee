@@ -158,6 +158,9 @@ contextBridge.exposeInMainWorld("earbee", {
   // to EarBee ("email"), or the browser at a new GitHub issue ("github");
   // resolves to whether it opened.
   openReport: (way) => ipcRenderer.invoke("report:open", String(way)),
+  // What's new (src/features/whats-new.js): this version's release notes in
+  // the browser; the main process has the link. Resolves to whether it opened.
+  openReleaseNotes: () => ipcRenderer.invoke("app:open-release-notes"),
 
   // The page is built: the window shows and the splash closes.
   ready: () => ipcRenderer.send("app:ready"),

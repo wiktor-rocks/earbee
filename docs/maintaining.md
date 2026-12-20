@@ -203,6 +203,8 @@ What goes into the next release, and only that, is kept in `local/NEXT-RELEASE-<
    ```sh
    npm version 0.2.0 --no-git-tag-version   # updates package.json and package-lock.json
    # add a CHANGELOG.md entry for the release
+   # fill in src/core/whats-new.js: the version, one line per change (from
+   # NEXT-RELEASE's "Already in"), and your note (the welcome screen shows it)
    git add -A
    git commit -m "Version 0.2.0"
    git push

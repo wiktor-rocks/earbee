@@ -84,6 +84,9 @@ export function reportBugButton() {
 /** Report a bug from a Mac's menu bar (src/features/app-menu.js): no button to give the focus back to. */
 export const reportBug = () => canReportBug && openReport(null);
 
+/** Report a bug from another button (What's new's "Tell me…"), which gets the focus back. @param {HTMLElement} button */
+export const reportBugFrom = (button) => canReportBug && openReport(button);
+
 export function bindReportBug() {
   if (!canReportBug) return; // a plain browser: the welcome button stays hidden
   const welcomeButton = $("welcomeReportBug");

@@ -166,6 +166,81 @@ module.exports = async function (h) {
     await js(`import("./src/ui/toast.js").then((m) => m.clearNotificationLog())`);
   }
 
+  // What's new (src/features/whats-new.js): a card under the drop area, from
+  // src/core/whats-new.js, until its ✕ puts it away; "What's new" in the
+  // corner brings it back. Its foot: Report a bug's dialog, and this
+  // version's release notes (which the main process opens: h.report).
+  {
+    const news = () =>
+      js(`(() => {
+        const card = document.getElementById("welcomeNews");
+        const drop = document.querySelector(".welcome-drop").getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        return {
+          shown: card.checkVisibility(),
+          title: document.getElementById("welcomeNewsTitle").textContent,
+          items: [...document.querySelectorAll("#welcomeNewsList li")].map((li) => li.textContent),
+          note: document.getElementById("welcomeNewsNote").checkVisibility(),
+          below: box.top >= drop.bottom && Math.abs(box.width - drop.width) < 1,
+          button: document.getElementById("welcomeNewsButton").checkVisibility(),
+          stored: localStorage.getItem("whatsNewClosed"),
+          focused: document.activeElement?.id,
+        };
+      })()`);
+    const expected = await js(`import("./src/core/whats-new.js").then((m) => m.WHATS_NEW)`);
+    const first = await news();
+    check(
+      "What's new shows under the drop area: its version, every line, no note while there's none",
+      first.shown &&
+        first.title === `What's new in ${expected.version}` &&
+        JSON.stringify(first.items) === JSON.stringify(expected.items) &&
+        first.note === Boolean(expected.note) &&
+        first.below &&
+        !first.button,
+      JSON.stringify(first),
+    );
+    await shot("welcome-news.png");
+    await js(`earbee.prefs.set("theme", "choice", "earbee-light")`);
+    await sleep(300);
+    await shot("welcome-news-light.png");
+    await js(`earbee.prefs.reset("theme")`);
+    await sleep(300);
+    await js(`welcomeNewsAll.click()`);
+    await sleep(200);
+    check(
+      "All changes… asks the main process for this version's release notes",
+      h.report.opened.at(-1) ===
+        `https://github.com/wiktor-rocks/earbee/releases/tag/v${require("../../package.json").version}`,
+      JSON.stringify(h.report.opened),
+    );
+    await js(`welcomeNewsReport.click()`);
+    await sleep(300);
+    const told = await js(`reportDialog.open`);
+    await js(`reportClose.click()`);
+    await sleep(100);
+    check("Tell me… opens Report a bug (an email or a GitHub issue)", told);
+    await js(`import("./src/ui/toast.js").then((m) => m.clearNotificationLog())`);
+    await js(`welcomeNewsClose.click()`);
+    await sleep(100);
+    const closed = await news();
+    await js(`welcomeNewsButton.click()`);
+    await sleep(100);
+    const back = await news();
+    check(
+      "✕ puts it away until the next version, 'What's new' in the corner brings it back",
+      !closed.shown &&
+        closed.button &&
+        closed.stored === expected.version &&
+        closed.focused === "welcomeNewsButton" &&
+        back.shown &&
+        !back.button &&
+        back.stored !== expected.version &&
+        back.focused === "welcomeNewsClose",
+      JSON.stringify({ closed, back }),
+    );
+    await js(`welcomeOpen.focus()`);
+  }
+
   const opened = await js(
     `(() => { const input = document.getElementById("file"); let n = 0; const orig = input.click; input.click = () => n++; document.getElementById("welcomeOpen").click(); input.click = orig; return n; })()`,
   );

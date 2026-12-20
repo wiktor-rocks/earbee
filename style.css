@@ -687,6 +687,100 @@ body.dragging .welcome-hint {
   color: var(--accent);
 }
 
+/* What's new (features/whats-new.js), under the card: as wide, quieter (a
+   hairline, no dashes), its lines left-aligned; the owner's note, then
+   "Tell me…" and "All changes…" as links in its foot. */
+.welcome-news {
+  width: 100%;
+  margin-top: 16px;
+  padding: 12px 16px 12px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  text-align: left;
+}
+
+.welcome-news-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.welcome-news-head h2 {
+  margin: 0;
+  color: var(--accent-text);
+  font: 700 12px var(--sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.welcome-news-head .icon-button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-right: -6px;
+}
+
+.welcome-news-head .icon-button .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.welcome-news-note {
+  margin: 6px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.welcome-news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-left: 16px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.welcome-news-list li::marker {
+  color: var(--accent);
+}
+
+.welcome-news-foot {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.welcome-news-foot:not(:has(:not([hidden]))) {
+  display: none;
+}
+
+.welcome-news-foot > [aria-hidden="true"] {
+  margin: 0 4px;
+}
+
+/* A button that reads as a link: What's new's "Tell me…" and "All changes…". */
+.link-button {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent-text) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration-color: currentColor;
+}
+
 /* The panel on the left: wide, so long names show in full (the bee, the
    title and the card are a size smaller for it), the player's surface, a
    hairline at its edge. Its head: "Recent" and Clear recent files. Gone

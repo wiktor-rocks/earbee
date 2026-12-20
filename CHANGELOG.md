@@ -43,6 +43,27 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-20: What's new in this version, on the welcome screen
+
+- **What:** a card under the welcome screen's drop area, "What's new in 0.5.0":
+  - the owner's note, when there is one (none yet);
+  - one line per change in this version;
+  - "Missing something, or found a bug? **Tell me…**" (Report a bug's dialog: an email or a GitHub issue) and **All changes…** (this version's release notes on GitHub, in the browser).
+
+  Its ✕ puts it away until the next version; "What's new" in the welcome screen's corner brings it back. Outside Electron, Tell me… and All changes… are hidden.
+
+- **Why:** the owner's idea (2026-12-20), a changelog of the new release on the welcome screen that doubles as talking to users. The owner chose all of it: the text bundled with each version (no network), a card under the drop area, shown until closed, a note in their own words (written by them, so empty for now), a way to reach them, a link to the full notes, and every change listed.
+- **How:**
+  - the text is data, `WHATS_NEW` in `src/core/whats-new.js`, filled in at each release (now a line in docs/maintaining.md's step 2). A unit test fails if its version is older than `package.json`'s, so a release can't go out with the last one's notes;
+  - the card is filled with `textContent`, never HTML. Closing it stores the version in localStorage (`whatsNewClosed`);
+  - All changes… asks the main process (`app:open-release-notes`, in `handleMainLog` beside `report:open`), which opens `releaseNotesLink(version)` for its own version. The page names no link, as with Report a bug;
+  - Tell me… opens Report a bug's dialog (`reportBugFrom`).
+- **Where:** `src/core/whats-new.js` (new), `src/features/whats-new.js` (new, `bindWhatsNew`), `src/features/report-bug.js` (`reportBugFrom`), `src/app.js` (its file map, `bindWhatsNew()`), `index.html` (`#welcomeNews`, `#welcomeNewsButton`), `style.css` ("Welcome screen": `.welcome-news`, `.link-button`), `electron/main-log.js`, `electron/preload.js` (`openReleaseNotes`); `docs/maintaining.md`, `docs/glossary.md`; `tests/unit/whats-new.test.mjs` (new), `tests/e2e/02-welcome.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=02,22,23 npm test`: 680 unit (2 skipped), 160 e2e, 48 smoke.
+  - New in 02: the card under the drop area, as wide, with its version and every line, no note while there's none; All changes… asks for this version's notes; Tell me… opens Report a bug; ✕ stores the version and shows "What's new" in the corner, which brings it back.
+  - Screenshots looked at: `welcome-news.png`, `welcome-news-light.png`, `welcome-recent.png`.
+  - Not tried by hand in `npm start`. Not checked against a real browser opening the link: the test catches the request.
+
 ## 2026-12-20: Settings › Shortcuts: a bar with search and Reset to default, quieter rows, changed ones marked
 
 - **What:** Settings › Shortcuts has a bar on top that stays while the list scrolls:

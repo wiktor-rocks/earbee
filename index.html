@@ -34,6 +34,8 @@
     <!-- Shown until the first file loads; then the player (#app) replaces it. -->
     <main id="welcome" class="welcome">
       <div class="welcome-corner">
+        <!-- What's new (src/features/whats-new.js): brings its card back once closed. -->
+        <button id="welcomeNewsButton" class="welcome-report" type="button" hidden>What's new</button>
         <!-- Report a bug (src/features/report-bug.js): shown in the app, not in a plain browser. -->
         <button id="welcomeReportBug" class="welcome-report" type="button" aria-haspopup="dialog" hidden>
           <svg class="icon" aria-hidden="true"><use href="#i-bug" /></svg>
@@ -116,6 +118,35 @@
               </li>
             </ul>
           </div>
+
+          <!-- What's new in this version (src/features/whats-new.js, from
+               src/core/whats-new.js), until its ✕ puts it away. -->
+          <section id="welcomeNews" class="welcome-news" aria-labelledby="welcomeNewsTitle" hidden>
+            <div class="welcome-news-head">
+              <h2 id="welcomeNewsTitle"></h2>
+              <button
+                id="welcomeNewsClose"
+                class="icon-button"
+                type="button"
+                aria-label="Close what's new"
+                title="Close"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+              </button>
+            </div>
+            <p id="welcomeNewsNote" class="welcome-news-note" hidden></p>
+            <ul id="welcomeNewsList" class="welcome-news-list"></ul>
+            <p class="welcome-news-foot">
+              <span id="welcomeNewsTell" hidden>
+                Missing something, or found a bug?
+                <button id="welcomeNewsReport" class="link-button" type="button" aria-haspopup="dialog">
+                  Tell me…
+                </button>
+              </span>
+              <span id="welcomeNewsSep" aria-hidden="true" hidden>·</span>
+              <button id="welcomeNewsAll" class="link-button" type="button" hidden>All changes…</button>
+            </p>
+          </section>
         </div>
       </div>
     </main>
