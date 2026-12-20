@@ -334,6 +334,52 @@ module.exports = async function (h) {
   key("L");
   await sleep(100);
   check("L enables again", (await loopRange())?.enabled === true);
+
+  // Settings › Playback › Play from the loop's start (GitHub #4): off, Play
+  // from outside the loop starts where it is; on, at the loop's start, which
+  // the ▶ readout shows. `[` still puts the loop's start where you chose.
+  {
+    const setLoopStart = (on) => js(`earbee.prefs.set("playback", "loopStart", ${on})`);
+    const startShown = () =>
+      js(`__parseTime(document.getElementById("startPoint").textContent.replace("▶", "").trim())`);
+    const loopStart = (await loopRange()).start;
+    await click(9);
+    const offShown = await startShown();
+    key("Space");
+    await sleep(300);
+    const offPlayed = await pos();
+    await ensurePaused();
+    await setLoopStart(true);
+    await sleep(200);
+    await click(9);
+    const onShown = await startShown();
+    key("Space");
+    await sleep(300);
+    const onPlayed = await pos();
+    await ensurePaused();
+    check(
+      "Play from the loop's start: off, Play outside the loop starts where it is",
+      Math.abs(offShown - 9) < 0.05 && offPlayed > 9 && offPlayed < 9.6,
+      JSON.stringify({ offShown, offPlayed }),
+    );
+    check(
+      "…on, at the loop's start, which ▶ shows",
+      Math.abs(onShown - loopStart) < 0.01 && onPlayed > loopStart && onPlayed < loopStart + 0.6,
+      JSON.stringify({ loopStart, onShown, onPlayed }),
+    );
+    await click(3);
+    key("[");
+    await sleep(100);
+    const moved = await loopRange();
+    check(
+      "…and [ outside the loop still moves its start there",
+      Math.abs(moved.start - 3) < 0.05,
+      JSON.stringify(moved),
+    );
+    await setLoopStart(false);
+    await sleep(200);
+  }
+
   key("L", ["shift"]);
   await sleep(100);
   check("Shift+L clears", (await loopInfo()).hidden);

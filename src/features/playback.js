@@ -11,6 +11,7 @@ import { formatTrackTime } from "../core/format.js";
 import { cycleStepSize } from "../ui/controls.js";
 import { dom, guarded, onClick, renderLoopInfo, reportError } from "../ui/dom.js";
 import { fillKeys } from "../ui/key-layout.js";
+import { getPrefs, onPrefsChange } from "../ui/prefs.js";
 import { notify } from "../ui/toast.js";
 import { beatGrids, snapToBeat } from "./beats.js";
 
@@ -82,9 +83,12 @@ export const stepForward = () => step(1);
 let returnPoint = null;
 
 // The start point: where Space plays from next. The transport has the
-// last word (from the top after the end), so this is always where
-// playback really starts.
-const startPoint = () => player.transport.playStartFor(returnPoint ?? player.transport.position);
+// last word (from the top after the end; the loop's start from outside
+// it, with Settings › Playback's "Play from the loop's start"), so this
+// is always where playback really starts. `loop: false` leaves the loop
+// out: the point you chose, which `[` puts the loop's start on.
+const startPoint = ({ loop = true } = {}) =>
+  player.transport.playStartFor(returnPoint ?? player.transport.position, { loop });
 
 // Shows the start point: the green line on the waveform and the minimap,
 // and the readout in the transport bar.
@@ -194,7 +198,15 @@ export function bindPlayback() {
     returnPoint = time;
     showStartPoint();
   });
-  showStartPoint();
+  // A loop drawn, moved or turned on or off can change where playback
+  // starts (with "Play from the loop's start"), and so can the setting.
+  player.transport.on("loop", showStartPoint);
+  const applyPrefs = () => {
+    player.transport.setLoopStartsPlay(getPrefs("playback").loopStart);
+    showStartPoint();
+  };
+  onPrefsChange("playback", applyPrefs);
+  applyPrefs();
 
   window.addEventListener("blur", () => {
     for (const code of [...heldKeys]) guarded(releaseHold)({ code, timeStamp: performance.now() });
@@ -225,8 +237,9 @@ export function setLoopRegion(region) {
 // other end if it still makes a loop, and turn the loop on. [ puts the
 // start at the start point (where you started listening, the green line),
 // ] the end at the cursor: together they loop what you just heard.
+// The start point as you chose it, not the loop's start it may show.
 export function setLoopStart() {
-  const start = snapToBeat(startPoint());
+  const start = snapToBeat(startPoint({ loop: false }));
   const end = loopRegion && loopRegion.end > start ? loopRegion.end : player.transport.duration;
   setLoopRegion({ start, end, enabled: true });
 }

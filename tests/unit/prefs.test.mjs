@@ -193,6 +193,19 @@ describe("the general section", () => {
   });
 });
 
+describe("the playback section", () => {
+  const playback = getSection("playback");
+
+  test("defaults: playback starts where it is, not at the loop's start", () => {
+    assert.deepEqual(defaultsOf(playback), { loopStart: false });
+  });
+
+  test("anything but true or false falls back to off", () => {
+    assert.equal(normalizePrefsFile({ playback: { loopStart: "yes" } }).playback.loopStart, false);
+    assert.equal(normalizePrefsFile({ playback: { loopStart: true } }).playback.loopStart, true);
+  });
+});
+
 describe("the layout section", () => {
   const layout = getSection("layout");
 

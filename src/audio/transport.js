@@ -27,17 +27,21 @@ import { timelinePositionAt } from "../core/timeline.js";
  *     loop length per audio block, so a segment starting there carries
  *     no loop: past the loop, playback runs on to the end of the track.
  * Before the loop, playback runs normally until it reaches loopEnd; then
- * it wraps to loopStart and stays in the loop ("caught" by it).
+ * it wraps to loopStart and stays in the loop ("caught" by it). With
+ * setLoopStartsPlay(true) (Settings › Playback), play() from outside
+ * the loop starts at its start instead (GitHub #4).
  *
  * Exposes: play, pause, stop, seek, retune, load, setLoop, on,
- *          playStartFor, positionAt, positionAtOutput, state, playing,
+ *          setLoopStartsPlay, playStartFor, positionAt, positionAtOutput, state, playing,
  *          position, duration, loop
  *   positionAtOutput(time) is the position the graph plays at `time` on
  *   the AudioContext clock (before the output delay), for sounds
  *   scheduled to go with the track (the beat click).
  *   playStartFor(from) is where play() would start with the cursor at
- *   `from` (the start of the track after its end), so a view can show
- *   where playback will start.
+ *   `from` (the start of the track after its end; the loop's start from
+ *   outside it, with setLoopStartsPlay), so a view can show where
+ *   playback will start. playStartFor(from, { loop: false }) leaves the
+ *   loop out: the point the user chose, for `[`.
  *   pause(eventTime) pauses at what was being heard at `eventTime` (a
  *   performance.now()-style timestamp, e.g. event.timeStamp), not where
  *   the audio engine already is: that runs ahead of the speakers by the
@@ -79,6 +83,8 @@ export function createTransport({ engine, getRate, getSemitones }) {
   let rafId = null;
   /** @type {Loop | null} */
   let loop = null; // while looping
+  // Whether play() from outside the loop starts at its start (the setting).
+  let loopStartsPlay = false;
   // Last position drawn while playing; a smaller one means the loop wrapped.
   let lastDrawn = null;
 
@@ -191,9 +197,12 @@ export function createTransport({ engine, getRate, getSemitones }) {
 
   // Where playback starts with the cursor at `from`: past the end, from
   // the top. Outside a loop it starts where it is, and the loop catches
-  // it when it gets there.
-  function playStartFor(from) {
-    return from >= duration ? 0 : from;
+  // it when it gets there; with loopStartsPlay, at the loop's start
+  // (unless `loop: false`).
+  /** @param {number} from @param {{ loop?: boolean }} [options] */
+  function playStartFor(from, { loop: withLoop = true } = {}) {
+    const start = from >= duration ? 0 : from;
+    return withLoop && loopStartsPlay && loop && !inLoop(start) ? loop.start : start;
   }
 
   function play() {
@@ -283,6 +292,10 @@ export function createTransport({ engine, getRate, getSemitones }) {
     retune,
     load,
     setLoop,
+    /** Play from outside the loop starts at its start (on) or where it is (off). @param {boolean} on */
+    setLoopStartsPlay(on) {
+      loopStartsPlay = on;
+    },
     playStartFor,
     on: events.on,
     get state() {

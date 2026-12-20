@@ -31,7 +31,17 @@ module.exports = async function (h) {
   check(
     "one tab per settings section",
     JSON.stringify(await js(`[...document.querySelectorAll(".settings-tab")].map((tab) => tab.textContent)`)) ===
-      JSON.stringify(["General", "Theme", "Waveform", "Layout", "Downloads", "Shortcuts", "Advanced", "Notifications"]),
+      JSON.stringify([
+        "General",
+        "Playback",
+        "Theme",
+        "Waveform",
+        "Layout",
+        "Downloads",
+        "Shortcuts",
+        "Advanced",
+        "Notifications",
+      ]),
   );
   // The dialog has one size: switching tabs, or fields showing and hiding,
   // never moves it or its tabs.

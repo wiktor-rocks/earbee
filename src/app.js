@@ -115,8 +115,8 @@
  *                  everything else (the main process uses it too)
  *   search/        Where the download dialog searches (sources.js) and what
  *                  a result is; pure, shared with the main process
- *   prefs/         Settings sections (index.js: general, theme, waveform,
- *                  downloads)
+ *   prefs/         Settings sections (index.js: general, playback, theme,
+ *                  waveform, layout, downloads, shortcuts, advanced)
  *                  and the field types (fields.js); pure, shared with the
  *                  main process
  *   marks/         What a mark is, its saved form, and the store
@@ -287,7 +287,10 @@
  *   Where Space plays from    returnPoint and the start point (the green
  *                             line, its handle, the ▶ readout and S) in
  *                             features/playback.js; after the end,
- *                             transport.playStartFor starts from the top.
+ *                             transport.playStartFor starts from the top,
+ *                             and from outside the loop at its start with
+ *                             Settings › Playback's "Play from the loop's
+ *                             start" (setLoopStartsPlay).
  *                             The red stop point (where playback last
  *                             stopped) is set there too, in stop() and on
  *                             the "paused"/"ended" states.

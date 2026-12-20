@@ -273,6 +273,32 @@ describe("A–B loop", () => {
     near(transport.position, transport.playStartFor(5));
   });
 
+  test("with setLoopStartsPlay, play from outside the loop starts at its start", () => {
+    const { transport } = setup();
+    transport.setLoopStartsPlay(true);
+    near(transport.playStartFor(5), 5); // no loop: where it is
+    near(transport.playStartFor(10), 0); // after the end: from the top
+    transport.setLoop({ start: 1, end: 3 });
+    near(transport.playStartFor(0.5), 1); // before the loop
+    near(transport.playStartFor(5), 1); // after it
+    near(transport.playStartFor(10), 1); // after the end: the top is outside it too
+    near(transport.playStartFor(2), 2); // inside: where it is
+    near(transport.playStartFor(5, { loop: false }), 5); // the loop left out
+    near(transport.playStartFor(10, { loop: false }), 0);
+    transport.seek(5);
+    transport.play();
+    near(transport.position, 1);
+    transport.pause();
+    transport.seek(2.5); // inside: from there
+    transport.play();
+    near(transport.position, 2.5);
+    transport.pause();
+    transport.setLoopStartsPlay(false);
+    transport.seek(5);
+    transport.play();
+    near(transport.position, 5); // off again: where it is
+  });
+
   test("an empty or reversed loop is no loop", () => {
     const { transport } = setup();
     transport.setLoop({ start: 3, end: 3 });

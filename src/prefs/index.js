@@ -64,6 +64,25 @@ const generalSection = defineSection({
   ],
 });
 
+// Settings › Playback: how playback starts. `loopStart` (GitHub #4): with
+// the loop on, playback started outside it starts at the loop's start
+// (the transport's setLoopStartsPlay, applied by features/playback.js);
+// off at first, where playback starts where it is and the loop catches it.
+const playbackSection = defineSection({
+  id: "playback",
+  title: "Playback",
+  icon: "play",
+  fields: [
+    {
+      key: "loopStart",
+      type: "boolean",
+      label: "Play from the loop's start",
+      help: "With the loop on, playback started outside it ({key:play.replay}, Play and the rest) starts at the loop's start. Off, it starts where it is, and the loop catches it once it gets there. {key:loop.toggle} turns the loop off to listen elsewhere.",
+      default: false,
+    },
+  ],
+});
+
 // Settings › Theme: the colour theme, and for Automatic which theme each
 // system mode uses. The values are the themes' ThemePrefs
 // ({ choice, dark, light }); ui/theme.js applies them. They're chosen only
@@ -377,6 +396,7 @@ const shortcutsSection = defineSection({
 /** @type {import("./fields.js").Section[]} */
 export const SECTIONS = [
   generalSection,
+  playbackSection,
   themeSection,
   waveformSection,
   layoutSection,
