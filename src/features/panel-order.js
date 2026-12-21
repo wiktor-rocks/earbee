@@ -59,7 +59,7 @@ let defaultOrder = [];
 let order = [];
 
 /** A dock group's key: "speed" for .speed-group. @param {HTMLElement} group */
-const keyOf = (group) =>
+export const sectionKey = (group) =>
   [...group.classList].find((name) => name !== "dock-group" && name.endsWith("-group"))?.slice(0, -6);
 
 /**
@@ -150,10 +150,10 @@ function dropAt(y) {
   const groups = /** @type {HTMLElement[]} */ ([...part.children]).filter(isShown);
   for (const group of groups) {
     const rect = group.getBoundingClientRect();
-    if (y < rect.top + rect.height / 2) return { gap: order.indexOf(keyOf(group)), y: within(rect.top) };
+    if (y < rect.top + rect.height / 2) return { gap: order.indexOf(sectionKey(group)), y: within(rect.top) };
   }
   const end = groups.at(-1).getBoundingClientRect();
-  return { gap: order.indexOf(keyOf(groups.at(-1))) + 1, y: within(end.bottom) };
+  return { gap: order.indexOf(sectionKey(groups.at(-1))) + 1, y: within(end.bottom) };
 }
 
 /**
@@ -162,13 +162,16 @@ function dropAt(y) {
  * @param {number} x
  */
 function dropAlong(x) {
-  const groups = /** @type {HTMLElement[]} */ ([...upper.children]).filter(isShown);
+  // The sections in the row (not the pills of the folded ones, panel-fold.js).
+  const groups = /** @type {HTMLElement[]} */ ([...upper.children]).filter(
+    (part) => part.classList.contains("dock-group") && isShown(part),
+  );
   for (const group of groups) {
     const rect = group.getBoundingClientRect();
-    if (x < rect.left + rect.width / 2) return { gap: order.indexOf(keyOf(group)), x: rect.left };
+    if (x < rect.left + rect.width / 2) return { gap: order.indexOf(sectionKey(group)), x: rect.left };
   }
   const end = groups.at(-1).getBoundingClientRect();
-  return { gap: order.indexOf(keyOf(groups.at(-1))) + 1, x: end.right };
+  return { gap: order.indexOf(sectionKey(groups.at(-1))) + 1, x: end.right };
 }
 
 /** In a bar: the row scrolls sideways while the pointer is near its ends. @param {number} x */
@@ -311,7 +314,7 @@ function makeGrip(key, name) {
 
 export function bindPanelOrder() {
   for (const group of /** @type {NodeListOf<HTMLElement>} */ (upper.querySelectorAll(":scope > .dock-group"))) {
-    const key = keyOf(group);
+    const key = sectionKey(group);
     if (key) sections.set(key, group);
   }
   sections.set(MARKS, sidebar);

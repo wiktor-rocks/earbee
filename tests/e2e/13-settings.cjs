@@ -498,7 +498,9 @@ module.exports = async function (h) {
         return { panel: box($("#panel")), stage: box($("#stage")), transport: box($(".transport")), workspace: box($("#workspace")),
           dock: box($("#panel .dock")), lane: box($("#sidebar")), axis: document.documentElement.dataset.panelAxis,
           tops: [...new Set(groups.map((g) => Math.round(g.getBoundingClientRect().top)))], shown: groups.length,
-          below: document.querySelector(".dock-below").children.length }; })()`);
+          below: document.querySelector(".dock-below").children.length,
+          pills: [...document.querySelectorAll(".panel-pill")].filter((p) => p.checkVisibility()).length,
+          fits: $("#panel .dock").scrollWidth <= $("#panel .dock").clientWidth }; })()`);
     const before = await rects();
     await js(`document.getElementById("settingsButton").click()`);
     await sleep(200);
@@ -519,11 +521,69 @@ module.exports = async function (h) {
     );
     check(
       "…its sections in one row, all in the first dock, the marks' lane above them",
-      bottom.tops.length === 1 && bottom.shown >= 7 && bottom.below === 0 && bottom.lane.bottom <= bottom.dock.top,
+      bottom.tops.length === 1 &&
+        bottom.shown + bottom.pills === 7 &&
+        bottom.below === 0 &&
+        bottom.lane.bottom <= bottom.dock.top,
       JSON.stringify(bottom),
     );
     check("…and the bar no taller than 170 px", bottom.panel.height <= 170, JSON.stringify(bottom.panel));
     await shot("panel-bottom.png");
+
+    // The sections that don't fit fold into pills (features/panel-fold.js):
+    // at 1200 px some do, and the row needn't scroll; a pill opens its
+    // section above it, Esc closes it; a narrower window folds more, a pill
+    // shows its section's value as it changes; a wide one folds none.
+    const [width, height] = h.win.getSize();
+    check(
+      "…the sections that don't fit fold into pills at its end; the row needn't scroll",
+      bottom.pills > 0 && bottom.fits,
+      JSON.stringify({ pills: bottom.pills, shown: bottom.shown }),
+    );
+    const pillOpens = await js(`(async () => {
+      const pill = [...document.querySelectorAll(".panel-pill")].find((p) => p.checkVisibility());
+      pill.click();
+      await new Promise((done) => setTimeout(done, 100));
+      const pop = pill.popoverTargetElement, box = pop.getBoundingClientRect(), from = pill.getBoundingClientRect();
+      return { open: pop.matches(":popover-open"), above: box.bottom <= from.top, section: pop.querySelector(".dock-group")?.checkVisibility() ?? false,
+        grip: pop.querySelector(".panel-grip")?.checkVisibility() ?? false, title: pill.querySelector(".panel-pill-title").textContent };
+    })()`);
+    await shot("panel-bottom-fold.png");
+    key("Escape");
+    await sleep(150);
+    const closed = await js(
+      `[...document.querySelectorAll(".panel-fold-pop")].every((p) => !p.matches(":popover-open"))`,
+    );
+    check(
+      "…a pill opens its section above it, without its grip; Esc closes it",
+      pillOpens.open && pillOpens.above && pillOpens.section && !pillOpens.grip && closed,
+      JSON.stringify({ ...pillOpens, closed }),
+    );
+    h.win.setSize(800, height);
+    await sleep(400);
+    const narrow = await rects();
+    await js(`(() => { volume.value = "50"; volume.dispatchEvent(new Event("input")); })()`);
+    await sleep(150);
+    const mixerPill =
+      await js(`(() => { const pill = [...document.querySelectorAll(".panel-pill")].find((p) => p.checkVisibility() && p.textContent.includes("Mixer"));
+      return pill ? pill.querySelector(".panel-pill-value").textContent : null; })()`);
+    await shot("panel-bottom-narrow.png");
+    await js(`(() => { volume.value = "100"; volume.dispatchEvent(new Event("input")); })()`);
+    check(
+      "…a narrower window folds more, and the Mixer's pill shows its volume as it changes",
+      narrow.pills > bottom.pills && narrow.fits && narrow.shown + narrow.pills === 7 && mixerPill === "50%",
+      JSON.stringify({ narrow: { pills: narrow.pills, shown: narrow.shown, fits: narrow.fits }, mixerPill }),
+    );
+    h.win.setSize(1900, height);
+    await sleep(400);
+    const wide = await rects();
+    check(
+      "…a wide one folds none",
+      wide.pills === 0 && wide.shown === 7 && wide.fits,
+      JSON.stringify({ pills: wide.pills, shown: wide.shown }),
+    );
+    h.win.setSize(width, height);
+    await sleep(400);
 
     // Popovers open away from the window's edge: up from a bar at the
     // bottom, down from one at the top.

@@ -4273,6 +4273,99 @@ body.panel-order-dragging * {
   height: 22px;
 }
 
+/* The sections that don't fit (panel-fold.js): pills at the row's end, in
+   columns of --pill-rows, each --pill-width (panel-fold.js reads both to
+   know how wide they'll be). A pill's title, value and a caret toward
+   where its popover opens. */
+.panel-pills {
+  --pill-rows: 3;
+  --pill-width: 150px;
+
+  display: grid;
+  flex: none;
+  grid-template-rows: repeat(var(--pill-rows), 28px);
+  grid-auto-columns: var(--pill-width);
+  grid-auto-flow: column;
+  align-content: center;
+  gap: 6px 8px;
+  padding: 0 12px;
+}
+
+.panel-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px 0 12px;
+  border-radius: 14px;
+  font-size: 12px;
+}
+
+.panel-pill-title {
+  flex: none;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.panel-pill-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-pill-caret {
+  display: grid;
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.panel-pill-caret .icon {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-panel-side="bottom"] .panel-pill-caret .icon {
+  rotate: 180deg;
+}
+
+/* A folded section in its pill's popover, as it is in the row, without
+   its grip; above the pill at the bottom, under it at the top. */
+.panel-fold-pop {
+  position: fixed;
+  inset: auto;
+  position-area: top span-left;
+  position-try-fallbacks: flip-inline, flip-block;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lifted);
+}
+
+:root[data-panel-side="top"] .panel-fold-pop {
+  position-area: bottom span-left;
+  margin: 10px 0 0;
+}
+
+:root[data-panel-axis="row"] .panel-fold-pop > .dock-group {
+  border-right: 0;
+}
+
+.panel-fold-pop .panel-grip {
+  display: none;
+}
+
 /* Dragging a section along the row: the line where it would land is
    upright, the row's height (panel-order.js places it). */
 :root[data-panel-axis="row"] .panel-drop-line {
