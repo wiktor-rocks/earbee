@@ -13,10 +13,17 @@
 //     → { render(mix) }  shows a mix (mix.js's StemSetting by id)
 import { buildKnob } from "../../ui/knob.js";
 import { element, guarded } from "../../ui/dom.js";
+import { isPanelBar } from "../panel-side.js";
 import { formatPan } from "./mix.js";
 
 const OTHER = "other";
-const ANCHOR = "--stem-menu"; // the panel is placed against the name that opened it
+// The panel is placed against the name that opened it; in the panel as a
+// bar (panel-side.js), against that stem's whole strip, so it opens clear
+// of the strip's knob and S / M. (A side panel's row is display: contents,
+// which can't be an anchor.)
+const ANCHOR = "--stem-menu";
+/** @param {HTMLElement} name */
+const anchorFor = (name) => (isPanelBar() ? /** @type {HTMLElement} */ (name.closest(".stems-row")) : name);
 const percent = (volume) => `${Math.round(volume * 100)}%`;
 // "Piano", "Piano and Guitar", "Vocals, Piano and Guitar".
 const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -164,8 +171,9 @@ export function buildMixer(container, { list, range, panRange, onChange, onUnfol
         return;
       }
       if (wasOpen) panel.hidePopover();
-      for (const { name } of rows) name.style.removeProperty("anchor-name");
-      entry.name.style.setProperty("anchor-name", ANCHOR);
+      for (const { name } of rows)
+        [name, name.closest(".stems-row")].forEach((part) => part?.style.removeProperty("anchor-name"));
+      anchorFor(entry.name).style.setProperty("anchor-name", ANCHOR);
       current = entry.id;
       opener = entry.name;
       renderPanel();

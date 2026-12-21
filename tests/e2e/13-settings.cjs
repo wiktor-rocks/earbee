@@ -525,6 +525,19 @@ module.exports = async function (h) {
     check("…and the bar no taller than 170 px", bottom.panel.height <= 170, JSON.stringify(bottom.panel));
     await shot("panel-bottom.png");
 
+    // Popovers open away from the window's edge: up from a bar at the
+    // bottom, down from one at the top.
+    const eqOpens = () =>
+      js(`(() => { eqPopover.showPopover(); const pop = eqPopover.getBoundingClientRect(), from = eqOpen.getBoundingClientRect();
+        eqPopover.hidePopover(); return { above: pop.bottom <= from.top, below: pop.top >= from.bottom, inWindow: pop.top >= 0 && pop.bottom <= innerHeight }; })()`);
+    const upward = await eqOpens();
+    check("…the EQ's popover opens above the bar", upward.above && upward.inWindow, JSON.stringify(upward));
+    const theme = saved().theme?.choice ?? "auto";
+    await js(`earbee.prefs.set("theme", "choice", "earbee-light")`);
+    await sleep(300);
+    await shot("panel-bottom-light.png");
+    await js(`earbee.prefs.set("theme", "choice", ${JSON.stringify(theme)})`);
+
     await js(`earbee.prefs.set("layout", "panelSide", "top")`);
     await sleep(300);
     const top = await rects();
@@ -538,6 +551,8 @@ module.exports = async function (h) {
       JSON.stringify(top),
     );
     await shot("panel-top.png");
+    const downward = await eqOpens();
+    check("…the EQ's popover opens below it", downward.below && downward.inWindow, JSON.stringify(downward));
 
     await js(`document.getElementById("sidebarToggle").click()`);
     await sleep(200);
@@ -588,6 +603,14 @@ module.exports = async function (h) {
     await sleep(300);
     const left = await js(`__stackPlace()`);
     check("…and with the panel on the left", left.onTransport && left.fits, JSON.stringify(left));
+    // With the panel a bar at the bottom: 12 px above the bar (over the
+    // waveform, not over the marks' lane), at the transport's right end.
+    await js(`earbee.prefs.set("layout", "panelSide", "bottom")`);
+    await sleep(300);
+    const overBar =
+      await js(`(() => { const place = __stackPlace(); const bar = document.getElementById("panel").getBoundingClientRect();
+      return { ...place, barTop: Math.round(bar.top), above: Math.abs(place.bottom - (bar.top - 12)) <= 1 && Math.abs(place.right - place.want.right) <= 1 }; })()`);
+    check("…and 12 px above the panel as a bar at the bottom", overBar.above, JSON.stringify(overBar));
     await js(`earbee.prefs.set("layout", "panelSide", "right")`);
     await sleep(200);
 

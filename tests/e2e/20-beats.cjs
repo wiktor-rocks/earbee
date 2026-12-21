@@ -23,6 +23,7 @@ module.exports = async function (h) {
     toasts,
     clearToasts,
     prefsStore,
+    shot,
     FIXTURES,
   } = h;
 
@@ -253,6 +254,24 @@ module.exports = async function (h) {
       (await ticked("[data-steady]")) === "true" &&
       (await ticked("[data-click]")) === "false",
   );
+  // With the panel a bar at the bottom: the menu opens above the chip.
+  await js(`document.getElementById("beatMenu").hidePopover(); earbee.prefs.set("layout", "panelSide", "bottom")`);
+  await sleep(400);
+  await js(`document.getElementById("beatInfo").click()`);
+  await sleep(100);
+  const upward =
+    await js(`(() => { const menu = beatMenu.getBoundingClientRect(), chip = beatInfo.getBoundingClientRect();
+    return { open: beatMenu.matches(":popover-open"), above: menu.bottom <= chip.top, inWindow: menu.top >= 0 }; })()`);
+  check(
+    "…in the panel as a bar at the bottom, it opens above the chip",
+    upward.open && upward.above && upward.inWindow,
+    JSON.stringify(upward),
+  );
+  await shot("beats-bar-menu.png");
+  await js(`document.getElementById("beatMenu").hidePopover(); earbee.prefs.set("layout", "panelSide", "right")`);
+  await sleep(400);
+  await js(`document.getElementById("beatInfo").click()`);
+  await sleep(100);
   await pick("[data-shown]");
   check("Show the beat lines: off hides them", (await lines()) === 0 && (await chip()).disabled);
   await pick("[data-shown]");
