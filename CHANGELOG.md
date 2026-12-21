@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-21: A Mac's menu brings a minimised window back before sending it a command
+
+- **What:** on a Mac, a command from the menu bar always goes to a window you can see. When no EarBee window is in front (EarBee's only window minimised with ⌘M, say), the newest window is restored and brought to the front first, then gets the command. A video window's own app window is only restored if it's minimised, so the video window stays in front. A dialog already left up on a minimised window comes back into view when any menu item is chosen. The command itself is still dropped, as before.
+- **Why:** `/code-review` found it. With the only window minimised, File › Open… opened its sheet on that window, off screen, so nothing seemed to happen. While the sheet waited, every later menu command (Open, Save, Open Recent) was dropped for that window, until it was restored by hand.
+- **How:** `target()` also says whether the window must come forward (only when it was picked because no EarBee window is in front). `run()` restores a minimised target and focuses it if asked, before the dialog check.
+- **Where:** `electron/app-menu.js` (`createMenuCommands`: `target`, `show`, `run`, and the comment above it); `tests/unit/app-menu.test.mjs` (the fake window can be minimised and records `restore` and `focus`).
+- **Verified by:** `npm run check`; `TB_TOPICS=16 npm test`: 690 unit (2 skipped), 44 e2e, 48 smoke.
+  - New (unit): with nothing in front, the newest window is focused; minimised, it's restored, focused, then sent the command; a window in front is left as it is; a video window in front: its app window isn't focused, only restored if minimised; a dialog up on a minimised window: restored and focused, and the command is still dropped.
+  - Not tried on a Mac (none here): ⌘M, then File › Open… showing the window and its sheet.
+
 ## 2026-12-20: Settings › About
 
 - **What:** a last tab in Settings, **About** (an ⓘ icon), with no settings in it:

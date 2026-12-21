@@ -154,17 +154,31 @@ describe("the menu bar", () => {
 
 // A stand-in window: its page records what it was sent, and can be told
 // it's reloading or gone. (Its parent, as Electron would answer it: a video
-// window has none, which the menu mustn't rely on.)
-function fakeWindow(id, parent = null) {
+// window has none, which the menu mustn't rely on.) It can be minimised,
+// and records being restored and focused, in `shown`.
+function fakeWindow(id, parent = null, { minimized = false } = {}) {
   const handlers = {};
   const sent = [];
+  const shown = [];
   const webContents = {
     id,
     send: (channel, message) => sent.push([channel, message]),
     once: (name, handler) => (handlers[name] = handler),
     emit: (name) => handlers[name]?.(),
   };
-  return { webContents, sent, isDestroyed: () => false, getParentWindow: () => parent };
+  return {
+    webContents,
+    sent,
+    shown,
+    isDestroyed: () => false,
+    getParentWindow: () => parent,
+    isMinimized: () => minimized,
+    restore() {
+      minimized = false;
+      shown.push("restore");
+    },
+    focus: () => shown.push("focus"),
+  };
 }
 
 describe("sending the commands", () => {
@@ -230,6 +244,57 @@ describe("sending the commands", () => {
     commands.listening(b.webContents);
     commands.run("open");
     assert.deepEqual(b.sent, [["menu:command", { command: "open" }]]);
+    assert.deepEqual(b.shown, ["focus"], "brought to the front for it");
+    assert.deepEqual(a.shown, []);
+  });
+
+  test("nothing in front and the only window minimised: it comes back, then gets the command", () => {
+    const win = fakeWindow(1, null, { minimized: true });
+    const { commands } = setup({ windows: [win] });
+    commands.listening(win.webContents);
+    commands.run("open");
+    assert.deepEqual(win.shown, ["restore", "focus"]);
+    assert.equal(win.isMinimized(), false);
+    assert.deepEqual(win.sent, [["menu:command", { command: "open" }]]);
+  });
+
+  test("a window in front: left as it is", () => {
+    const win = fakeWindow(1);
+    const { commands } = setup({ windows: [win], focused: win });
+    commands.listening(win.webContents);
+    commands.run("open");
+    assert.deepEqual(win.shown, []);
+  });
+
+  test("a video window in front: its app window isn't brought over it, only back if minimised", () => {
+    const [app, video] = [fakeWindow(1), fakeWindow(2)];
+    const { commands } = setup({ windows: [app], focused: video, owners: new Map([[video, app]]) });
+    commands.listening(app.webContents);
+    commands.run("save");
+    assert.deepEqual(app.shown, [], "the video window stays in front");
+    assert.deepEqual(app.sent, [["menu:command", { command: "save" }]]);
+
+    const [minimised, itsVideo] = [fakeWindow(3, null, { minimized: true }), fakeWindow(4)];
+    const { commands: again } = setup({
+      windows: [minimised],
+      focused: itsVideo,
+      owners: new Map([[itsVideo, minimised]]),
+    });
+    again.listening(minimised.webContents);
+    again.run("open");
+    assert.deepEqual(minimised.shown, ["restore"]);
+    assert.deepEqual(minimised.sent, [["menu:command", { command: "open" }]]);
+  });
+
+  test("a dialog left up on a minimised window: it comes back into view, and the command is still dropped", () => {
+    const win = fakeWindow(1, null, { minimized: true });
+    const { commands, state } = setup({ windows: [win] });
+    commands.listening(win.webContents);
+    state.dialogsUp.add(1);
+    commands.run("open");
+    assert.deepEqual(win.shown, ["restore", "focus"]);
+    assert.deepEqual(win.sent, []);
+    assert.equal(state.opened.length, 0);
   });
 
   test("no window open (a Mac): one opens, and gets it once it listens", () => {

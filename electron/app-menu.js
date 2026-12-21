@@ -155,6 +155,15 @@ function menuTemplate({ appName, recent, packaged, run, newWindow, clearRecent }
  * none. A page gets commands once it says it's listening; until then (a
  * window just opened, a page reloading) they wait. A command for a window
  * with a native dialog up is dropped.
+ *
+ * A command never goes to a window you can't see: with no EarBee window in
+ * front (EarBee's only window minimised, say), the newest one is brought
+ * back and forward first, or File › Open's sheet would open on a window
+ * that isn't on screen, and every later command would be dropped while it
+ * waits. A video window's app window is only brought back if it's
+ * minimised, so the video window stays in front. This happens before the
+ * dialog check, so a sheet already left up on a minimised window comes
+ * back into view too.
  * @param {CommandOptions} options
  */
 function createMenuCommands({ windows, focused, newWindow, ownerOf = () => null, dialogUp = () => false }) {
@@ -165,13 +174,24 @@ function createMenuCommands({ windows, focused, newWindow, ownerOf = () => null,
   /** @type {WeakSet<object>} pages whose closing is watched */
   const known = new WeakSet();
 
+  /** The window a command goes to, if any, and whether it must come to the front for it. */
   function target() {
     const own = windows().filter((win) => !win.isDestroyed());
     const front = focused();
-    if (front && own.includes(front)) return front;
+    if (front && own.includes(front)) return { win: front, forward: false };
     const owner = front ? ownerOf(front) : null;
-    if (owner && own.includes(owner)) return owner;
-    return own.at(-1) ?? null;
+    if (owner && own.includes(owner)) return { win: owner, forward: false };
+    return { win: own.at(-1) ?? null, forward: true };
+  }
+
+  /**
+   * Puts a window back on screen if it's minimised, and in front if asked.
+   * @param {import("electron").BrowserWindow} win
+   * @param {boolean} forward
+   */
+  function show(win, forward) {
+    if (win.isMinimized()) win.restore();
+    if (forward) win.focus();
   }
 
   function send(contents, message) {
@@ -185,7 +205,8 @@ function createMenuCommands({ windows, focused, newWindow, ownerOf = () => null,
     run(command, id) {
       if (!COMMANDS.includes(command)) return;
       const message = id === undefined ? { command } : { command, id: String(id) };
-      const win = target();
+      const { win, forward } = target();
+      if (win) show(win, forward);
       if (win && dialogUp(win.webContents)) return;
       send((win ?? newWindow()).webContents, message);
     },
