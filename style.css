@@ -2492,8 +2492,9 @@ body.dragging .drop-card {
   min-height: 0;
 }
 
-/* Settings › Layout › The side panel: on the left (features/panel-side.js),
-   unless it's put away. Its hairline moves to its other edge, and the top
+/* Settings › Layout › The panel: on the left (features/panel-side.js),
+   unless it's put away; at the top or the bottom, a bar (below, and "The
+   panel as a bar"). Its hairline moves to its other edge, and the top
    bar's button for it draws its bar on that side too. */
 :root[data-panel-side="left"] .workspace:not(.sidebar-hidden) {
   grid-template:
@@ -3411,7 +3412,8 @@ button.chip-button:hover {
 /* ---------- Marks sidebar ----------
    In the side panel, a section like the others: it takes the rest of the
    panel's height, never less than --marks-min-height (the whole panel
-   scrolls then), and its list scrolls inside it. */
+   scrolls then), and its list scrolls inside it. (In the panel as a bar,
+   a lane of chips instead: "The panel as a bar".) */
 
 .sidebar {
   display: flex;
