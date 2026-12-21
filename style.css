@@ -2511,6 +2511,44 @@ body.dragging .drop-card {
   transform: scaleX(-1);
 }
 
+/* At the bottom: a bar between the stage (its minimap last) and the
+   transport. At the top: between the top bar and the stage. Its hairline
+   is on the edge that faces the stage; how it looks inside is "The panel
+   as a bar", further down. */
+:root[data-panel-side="bottom"] .workspace:not(.sidebar-hidden) {
+  grid-template:
+    "stage" minmax(0, 1fr)
+    "panel" auto
+    "transport" auto
+    / minmax(0, 1fr);
+}
+
+:root[data-panel-side="top"] .workspace:not(.sidebar-hidden) {
+  grid-template:
+    "panel" auto
+    "stage" minmax(0, 1fr)
+    "transport" auto
+    / minmax(0, 1fr);
+}
+
+:root[data-panel-side="bottom"] .panel {
+  border-top: 1px solid var(--hairline);
+  border-left: 0;
+}
+
+:root[data-panel-side="top"] .panel {
+  border-bottom: 1px solid var(--hairline);
+  border-left: 0;
+}
+
+:root[data-panel-side="bottom"] #sidebarToggle .icon {
+  transform: rotate(90deg);
+}
+
+:root[data-panel-side="top"] #sidebarToggle .icon {
+  transform: rotate(-90deg);
+}
+
 /* The side panel put away (its button in the top bar): the stage and the
    transport take the whole width. */
 .workspace.sidebar-hidden {
@@ -3967,6 +4005,308 @@ body.panel-order-dragging,
 body.panel-order-dragging * {
   cursor: grabbing !important;
   user-select: none;
+}
+
+/* ---------- The panel as a bar (features/panel-side.js) ----------
+   Settings › Layout › The panel, at the top or the bottom: the same
+   sections, side by side in a row of one height, each a module with its
+   title on top, hairlines between them; the marks a lane of chips along
+   the bar's edge that faces the waveform. A popover opens away from the
+   window's edge. Nothing in index.html changes: only how the sections'
+   own parts sit. The order of the sections is panel-order.js's (in a bar,
+   all of them in the first dock); the ones that don't fit fold into pills
+   (panel-fold.js). */
+
+:root[data-panel-axis="row"] {
+  --bar-height: 112px;
+}
+
+:root[data-panel-axis="row"] .panel {
+  overflow: hidden;
+}
+
+/* The sound: one row of modules, scrolling sideways only if even the
+   pills don't fit. */
+:root[data-panel-axis="row"] .dock {
+  --knob-size: 34px;
+
+  flex-direction: row;
+  align-items: stretch;
+  height: var(--bar-height);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+:root[data-panel-axis="row"] .dock-group {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 14px 8px 18px;
+  border-right: 1px solid var(--hairline);
+}
+
+:root[data-panel-axis="row"] .dock-group + .dock-group,
+:root[data-panel-axis="row"] .dock-below {
+  border-top: 0;
+}
+
+:root[data-panel-axis="row"] .dock-title {
+  flex: none;
+  width: 100%;
+}
+
+/* Speed: the knob, then the presets and "…" under it. */
+:root[data-panel-axis="row"] .speed-group {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: start;
+  justify-content: start;
+  gap: 8px 4px;
+}
+
+:root[data-panel-axis="row"] .speed-group .knob-cell {
+  grid-column: 1 / -1;
+}
+
+:root[data-panel-axis="row"] .speed-group .chips + .speed-more {
+  margin-left: 0;
+}
+
+/* Pitch: its title, Semitones and Fine side by side, then the A to tune
+   to (a smaller knob) and Tune on one line. */
+:root[data-panel-axis="row"] .pitch-group {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: start;
+  justify-content: start;
+  gap: 4px 16px;
+}
+
+:root[data-panel-axis="row"] .pitch-group > .dock-title {
+  grid-column: 1 / -1;
+}
+
+:root[data-panel-axis="row"] .tune-row {
+  --knob-size: 24px;
+
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 10px;
+}
+
+:root[data-panel-axis="row"] .tune-row .knob-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* The Mixer: its title, Volume and Balance under it (smaller, each on one
+   line), and the stems beside them, after a hairline. */
+:root[data-panel-axis="row"] .mixer-group {
+  display: grid;
+  justify-content: start;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  gap: 6px 0;
+}
+
+:root[data-panel-axis="row"] .mixer-group > .dock-title {
+  grid-column: 1;
+}
+
+:root[data-panel-axis="row"] .mixer-group > .knob-cell {
+  --knob-size: 26px;
+
+  grid-column: 1;
+  padding-right: 14px;
+}
+
+:root[data-panel-axis="row"] .mixer-group > .knob-cell .knob-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+:root[data-panel-axis="row"] .mixer-group > .stems-part {
+  grid-row: 1 / -1;
+  grid-column: 2;
+  align-self: start;
+  padding: 0 0 0 14px;
+  border-left: 1px solid var(--hairline);
+}
+
+/* EQ: its buttons under its title. */
+:root[data-panel-axis="row"] .eq-group .dock-title {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+:root[data-panel-axis="row"] .eq-focus-summary {
+  width: auto;
+  max-width: 200px;
+  margin-top: 0;
+}
+
+:root[data-panel-axis="row"] button.beat-info {
+  flex: none;
+  max-width: 220px;
+}
+
+/* Points: the start point over the stop point. */
+:root[data-panel-axis="row"] .points-chips {
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+/* Loop: its span and ✕ on one line, under the title; with no loop, how
+   to make one, over two lines. */
+:root[data-panel-axis="row"] .loop-group {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: start;
+  justify-content: start;
+  gap: 6px 4px;
+}
+
+:root[data-panel-axis="row"] .loop-group .loop-clear {
+  margin: 0;
+}
+
+:root[data-panel-axis="row"] .loop-hint {
+  grid-column: 1 / -1;
+  max-width: 170px;
+}
+
+/* The marks: a lane along the bar's edge that faces the waveform (above
+   the modules at the bottom, under them at the top), their rows chips in
+   one line that scrolls sideways. The lane has its place, so no grip. */
+:root[data-panel-axis="row"] .sidebar {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  height: 40px;
+  min-height: 0;
+  border-top: 0;
+}
+
+:root[data-panel-side="bottom"] .sidebar {
+  order: -1;
+  border-bottom: 1px solid var(--hairline);
+}
+
+:root[data-panel-side="top"] .sidebar {
+  order: 1;
+  border-top: 1px solid var(--hairline);
+}
+
+:root[data-panel-axis="row"] .sidebar-head {
+  flex: none;
+  padding: 0 10px 0 14px;
+  border-bottom: 0;
+}
+
+:root[data-panel-axis="row"] .sidebar-head .panel-grip {
+  display: none;
+}
+
+:root[data-panel-axis="row"] .marks-empty {
+  flex-direction: row;
+  padding: 0 12px;
+  gap: 8px;
+}
+
+:root[data-panel-axis="row"] .marks-empty-icon {
+  display: none;
+}
+
+:root[data-panel-axis="row"] .marks-empty p {
+  white-space: nowrap;
+}
+
+:root[data-panel-axis="row"] .marks-list {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 12px 0 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: none;
+  scrollbar-width: none;
+}
+
+:root[data-panel-axis="row"] .mark-row {
+  flex: none;
+  grid-template-areas: "color name time remove";
+  grid-template-columns: auto auto auto auto;
+  column-gap: 4px;
+  height: 28px;
+  padding: 0 2px 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+:root[data-panel-axis="row"] .mark-row.selected {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+:root[data-panel-axis="row"] .mark-name {
+  field-sizing: content;
+  min-width: 3ch;
+  max-width: 18ch;
+  padding: 1px 4px;
+}
+
+:root[data-panel-axis="row"] button.mark-remove {
+  width: 22px;
+  height: 22px;
+}
+
+/* Dragging a section along the row: the line where it would land is
+   upright, the row's height (panel-order.js places it). */
+:root[data-panel-axis="row"] .panel-drop-line {
+  right: auto;
+  width: 2px;
+}
+
+/* Popovers from the bar open away from the window's edge: up from a bar
+   at the bottom, down from one at the top. */
+:root[data-panel-side="bottom"] :is(.eq-popover, .beat-menu, .stems-menu) {
+  position-area: top span-right;
+  position-try-fallbacks: flip-inline, flip-block;
+  margin: 0 0 10px;
+}
+
+:root[data-panel-side="top"] :is(.eq-popover, .beat-menu, .stems-menu) {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline, flip-block;
+  margin: 10px 0 0;
+}
+
+:root[data-panel-side="top"] .dock-popover {
+  position-area: bottom center;
+  margin: 8px 0 0;
+}
+
+/* The notifications: above the bar at the bottom (not over its marks),
+   whenever it's there. */
+:root[data-panel-side="bottom"] .panel {
+  anchor-name: --panel;
+}
+
+:root[data-panel-side="bottom"]:has(#panel:not([hidden])):not(:has(.app.big-video)) .notices {
+  bottom: calc(anchor(--panel top, 4px) + 12px);
 }
 
 /* ---------- Update pill (src/features/updates.js) ----------

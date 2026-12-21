@@ -216,8 +216,9 @@ describe("the layout section", () => {
       videoButtons: "always",
       hiddenSections: [],
     });
-    assert.equal(normalizePrefsFile({ layout: { panelSide: "top" } }).layout.panelSide, "right");
-    assert.equal(normalizePrefsFile({ layout: { panelSide: "left" } }).layout.panelSide, "left");
+    assert.equal(normalizePrefsFile({ layout: { panelSide: "middle" } }).layout.panelSide, "right");
+    for (const side of ["left", "top", "bottom"])
+      assert.equal(normalizePrefsFile({ layout: { panelSide: side } }).layout.panelSide, side);
   });
 
   test("hidden sections: the known ones kept, anything else back to none", () => {

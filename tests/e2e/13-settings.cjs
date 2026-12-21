@@ -399,7 +399,7 @@ module.exports = async function (h) {
   await sleep(300);
   check("turned off, the bar is back in the layout", JSON.stringify(await bars()) === JSON.stringify(inLayout));
 
-  // Show in the side panel (features/panel-sections.js): all ticked at
+  // Show in the panel (features/panel-sections.js): all ticked at
   // first; an unticked section is put away, and comes back when ticked.
   // Kept as the hidden ones (layout.hiddenSections).
   {
@@ -416,7 +416,7 @@ module.exports = async function (h) {
     await sleep(200);
     await tab("layout");
     check(
-      "Show in the side panel: every section ticked at first",
+      "Show in the panel: every section ticked at first",
       await js(`[...${row("layout", "hiddenSections")}.querySelectorAll("input")].every((input) => input.checked)`),
     );
     await tick("loop");
@@ -484,6 +484,80 @@ module.exports = async function (h) {
     await js(`earbee.prefs.set("layout", "panelSide", "right")`);
     await sleep(300);
     check("…back on the right, as it was", JSON.stringify(await boxes()) === JSON.stringify(before));
+  }
+
+  // The panel as a bar (features/panel-side.js, style.css "The panel as a
+  // bar"): at the bottom between the stage and the transport, at the top
+  // between the top bar and the stage; the stage takes the whole width, the
+  // sections are one row, the marks a lane on the stage's side.
+  {
+    const rects = () =>
+      js(`(() => { const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) }; };
+        const $ = (s) => document.querySelector(s);
+        const groups = [...document.querySelectorAll("#panel .dock-group")].filter((g) => g.getClientRects().length);
+        return { panel: box($("#panel")), stage: box($("#stage")), transport: box($(".transport")), workspace: box($("#workspace")),
+          dock: box($("#panel .dock")), lane: box($("#sidebar")), axis: document.documentElement.dataset.panelAxis,
+          tops: [...new Set(groups.map((g) => Math.round(g.getBoundingClientRect().top)))], shown: groups.length,
+          below: document.querySelector(".dock-below").children.length }; })()`);
+    const before = await rects();
+    await js(`document.getElementById("settingsButton").click()`);
+    await sleep(200);
+    await tab("layout");
+    await choose("layout", "panelSide", "bottom");
+    await js(`document.getElementById("settingsDialog").close()`);
+    await sleep(300);
+    const bottom = await rects();
+    check(
+      "The panel at the bottom: saved; a bar between the stage and the transport, the stage the whole width",
+      saved().layout?.panelSide === "bottom" &&
+        bottom.axis === "row" &&
+        bottom.panel.top >= bottom.stage.bottom &&
+        bottom.transport.top >= bottom.panel.bottom &&
+        bottom.stage.width === bottom.workspace.width &&
+        bottom.panel.width === bottom.workspace.width,
+      JSON.stringify(bottom),
+    );
+    check(
+      "…its sections in one row, all in the first dock, the marks' lane above them",
+      bottom.tops.length === 1 && bottom.shown >= 7 && bottom.below === 0 && bottom.lane.bottom <= bottom.dock.top,
+      JSON.stringify(bottom),
+    );
+    check("…and the bar no taller than 170 px", bottom.panel.height <= 170, JSON.stringify(bottom.panel));
+    await shot("panel-bottom.png");
+
+    await js(`earbee.prefs.set("layout", "panelSide", "top")`);
+    await sleep(300);
+    const top = await rects();
+    check(
+      "The panel at the top: a bar between the top bar and the stage, the marks' lane under the sections",
+      top.axis === "row" &&
+        top.panel.top === top.workspace.top &&
+        top.stage.top >= top.panel.bottom &&
+        top.transport.top >= top.stage.bottom &&
+        top.lane.top >= top.dock.bottom,
+      JSON.stringify(top),
+    );
+    await shot("panel-top.png");
+
+    await js(`document.getElementById("sidebarToggle").click()`);
+    await sleep(200);
+    const away = await rects();
+    check(
+      "…put away, the stage takes the whole height",
+      away.stage.top === away.workspace.top && away.transport.bottom === away.workspace.bottom,
+      JSON.stringify(away),
+    );
+    await js(`document.getElementById("sidebarToggle").click()`);
+    await js(`earbee.prefs.set("layout", "panelSide", "right")`);
+    await sleep(300);
+    const back = await rects();
+    check(
+      "…back on the right, as it was",
+      back.axis === "column" &&
+        JSON.stringify(back.panel) === JSON.stringify(before.panel) &&
+        back.below === before.below,
+      JSON.stringify({ before, back }),
+    );
   }
 
   // The notifications (ui/toast.js): one stack on the transport's top right

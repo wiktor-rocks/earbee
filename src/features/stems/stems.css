@@ -210,3 +210,65 @@
 .stems-menu .knob-value {
   font-size: 12px;
 }
+
+/* In the panel as a bar (style.css, "The panel as a bar"): the part is a
+   column beside the Mixer's knobs, and each stem a strip, as on a mixing
+   desk: its knob, S and M under it, its name at the foot (which still
+   opens its panel). The lines and buttons one under the other. */
+:root[data-panel-axis="row"] .stems-part {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+:root[data-panel-axis="row"] .stems-part > * {
+  flex: none;
+  max-width: 360px;
+}
+
+:root[data-panel-axis="row"] .stems-head {
+  width: 100%;
+}
+
+:root[data-panel-axis="row"] .stems-mixer {
+  --knob-size: 24px;
+
+  display: flex;
+  gap: 4px;
+}
+
+:root[data-panel-axis="row"] .stems-row {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-items: center;
+  gap: 2px;
+}
+
+:root[data-panel-axis="row"] .stems-row > .knob-cell {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+
+:root[data-panel-axis="row"] .stems-row > .stems-name {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  max-width: 56px;
+  margin: 0;
+  padding: 0 2px;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+:root[data-panel-axis="row"] .stems-row .toggle {
+  min-width: 24px;
+  height: 20px;
+  padding: 0 5px;
+}
+
+:root[data-panel-axis="row"] :is(.stems-folded, .stems-note, .stems-busy) {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

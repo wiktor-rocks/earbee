@@ -214,7 +214,8 @@ export const waveformSection = defineSection({
 });
 
 // Settings › Layout: how the player's window is laid out. `panelSide`: the
-// side panel on the right or the left of the stage (features/panel-side.js).
+// panel on the right or the left of the stage, or a bar at the top or the
+// bottom of it (features/panel-side.js).
 // `autohideTopBar`:
 // the top bar slides away and comes back when the pointer reaches the top
 // edge (features/topbar-autohide.js). `videoButtons`: the video's buttons
@@ -223,7 +224,7 @@ export const waveformSection = defineSection({
 // the side panel's sections put away (features/panel-sections.js), by
 // their keys in features/panel-order.js; kept as the hidden ones, so a
 // section added later shows, but shown in the dialog as the ones shown
-// ("Show in the side panel", all ticked at first; `inverted`).
+// ("Show in the panel", all ticked at first; `inverted`).
 const layoutSection = defineSection({
   id: "layout",
   title: "Layout",
@@ -232,12 +233,15 @@ const layoutSection = defineSection({
     {
       key: "panelSide",
       type: "choice",
-      label: "The side panel",
-      help: "The sound and the marks, beside the picture and the waveform.",
+      label: "The panel",
+      help: "The sound and the marks: beside the picture and the waveform, or in a bar above or below them.",
       default: "right",
       options: [
-        // Left first, so each button sits on the side it stands for.
+        // Left first and right last, so the buttons go round the window
+        // as the panel would.
         { value: "left", label: "On the left" },
+        { value: "top", label: "At the top" },
+        { value: "bottom", label: "At the bottom" },
         { value: "right", label: "On the right" },
       ],
     },
@@ -263,7 +267,7 @@ const layoutSection = defineSection({
       key: "hiddenSections",
       type: "set",
       inverted: true,
-      label: "Show in the side panel",
+      label: "Show in the panel",
       help: "Untick a section to put it away. Its shortcuts still work.",
       default: [],
       options: [

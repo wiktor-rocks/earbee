@@ -18,6 +18,11 @@
  *              place in the default order.
  *   Hidden     A section hidden in Settings › Layout (panel-sections.js)
  *              keeps its place in the order; dropping and ↑ / ↓ skip it.
+ *   A bar      With the panel at the top or the bottom (panel-side.js),
+ *              the sound sections are one row in the first dock, in the
+ *              same order, and the marks a lane with a place of its own:
+ *              the marks' place in the order is kept for the side panel.
+ *              A drag goes along the row; ← and → move a section too.
  *
  * Removing it means deleting this file, its part in style.css ("Panel
  * order") and the lines marked "Panel order (".
@@ -25,13 +30,14 @@
 
 import { $, element } from "../ui/dom.js";
 import { readStored, store } from "../ui/storage.js";
+import { isPanelBar, onPanelAxisChange } from "./panel-side.js";
 
 const ORDER_KEY = "earbee.panelOrder";
 const MARKS = "marks";
 // A press that moves less than this is a click, not a drag.
 const DRAG_THRESHOLD = 4;
 // Near the panel's top or bottom edge (px), a drag scrolls it, up to
-// SCROLL_SPEED px a frame.
+// SCROLL_SPEED px a frame. (In a bar: near the row's ends, sideways.)
 const SCROLL_EDGE = 32;
 const SCROLL_SPEED = 10;
 
@@ -79,17 +85,28 @@ function readOrder() {
 }
 
 // Puts the sections in `next`'s order: the sound sections before the
-// marks in the dock, those after them in the dock below. The panel and
-// the marks' list keep where they were scrolled to.
+// marks in the dock, those after them in the dock below; in a bar, all of
+// them in the dock, the marks after it (the CSS puts their lane where it
+// goes). The panel and the marks' list keep where they were scrolled to.
 function layout(next) {
   const marksList = $("marksList");
   const scrolled = [panel, marksList].map((part) => part.scrollTop);
   const at = next.indexOf(MARKS);
-  upper.append(...next.slice(0, at).map((key) => sections.get(key)));
+  const sound = (keys) => keys.filter((key) => key !== MARKS).map((key) => sections.get(key));
+  upper.append(...sound(isPanelBar() ? next : next.slice(0, at)));
   upper.after(sidebar);
-  lower.append(...next.slice(at + 1).map((key) => sections.get(key)));
+  if (!isPanelBar()) lower.append(...sound(next.slice(at + 1)));
   [panel, marksList].forEach((part, i) => (part.scrollTop = scrolled[i]));
   order = next;
+  for (const listener of laidOut) listener();
+}
+
+/** @type {Set<() => void>} */
+const laidOut = new Set();
+
+/** Calls `listener` each time the sections are put in order (panel-fold.js). @param {() => void} listener */
+export function onPanelLayout(listener) {
+  laidOut.add(listener);
 }
 
 /** `key` moved to before the section now at `gap` (the end: order.length). @param {string} key @param {number} gap */
@@ -139,6 +156,30 @@ function dropAt(y) {
   return { gap: order.indexOf(keyOf(groups.at(-1))) + 1, y: within(end.bottom) };
 }
 
+/**
+ * In a bar: where a section dropped at the pointer's `x` would go, and
+ * that seam's place on the screen (the gap between two modules).
+ * @param {number} x
+ */
+function dropAlong(x) {
+  const groups = /** @type {HTMLElement[]} */ ([...upper.children]).filter(isShown);
+  for (const group of groups) {
+    const rect = group.getBoundingClientRect();
+    if (x < rect.left + rect.width / 2) return { gap: order.indexOf(keyOf(group)), x: rect.left };
+  }
+  const end = groups.at(-1).getBoundingClientRect();
+  return { gap: order.indexOf(keyOf(groups.at(-1))) + 1, x: end.right };
+}
+
+/** In a bar: the row scrolls sideways while the pointer is near its ends. @param {number} x */
+function scrollAlong(x) {
+  if (upper.scrollWidth <= upper.clientWidth) return;
+  const box = upper.getBoundingClientRect();
+  if (x < box.left + SCROLL_EDGE) upper.scrollLeft -= SCROLL_SPEED * Math.min(1 - (x - box.left) / SCROLL_EDGE, 1);
+  else if (x > box.right - SCROLL_EDGE)
+    upper.scrollLeft += SCROLL_SPEED * Math.min(1 - (box.right - x) / SCROLL_EDGE, 1);
+}
+
 /** The panel scrolls while the pointer is near its edge. @param {number} y */
 function scrollNear(y) {
   if (panel.scrollHeight <= panel.clientHeight) return;
@@ -152,7 +193,9 @@ function scrollNear(y) {
 function bindDrag(key, grip) {
   const section = sections.get(key);
   const line = /** @type {HTMLElement} */ (panel.querySelector(".panel-drop-line"));
+  let startX = 0;
   let startY = 0;
+  let pointerX = 0;
   let pointerY = 0;
   let dragging = false;
   let frame = 0;
@@ -161,6 +204,20 @@ function bindDrag(key, grip) {
   // While dragging, every frame: scroll near an edge, then show where the
   // section would land.
   function tick() {
+    if (isPanelBar()) {
+      // In a bar: an upright line at the seam, the row's height.
+      scrollAlong(pointerX);
+      const along = dropAlong(pointerX);
+      drop = { gap: along.gap, y: 0 };
+      const box = panel.getBoundingClientRect();
+      const row = upper.getBoundingClientRect();
+      line.style.left = `${Math.min(Math.max(along.x - box.left - 1, 0), box.width - 2)}px`;
+      line.style.top = `${row.top - box.top}px`;
+      line.style.height = `${row.height}px`;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    line.style.left = line.style.height = "";
     scrollNear(pointerY);
     drop = dropAt(pointerY);
     // The line is placed in the panel's scrolled content; it stays within
@@ -172,8 +229,9 @@ function bindDrag(key, grip) {
   }
 
   function onMove(event) {
+    pointerX = event.clientX;
     pointerY = event.clientY;
-    if (dragging || Math.abs(pointerY - startY) < DRAG_THRESHOLD) return;
+    if (dragging || Math.max(Math.abs(pointerX - startX), Math.abs(pointerY - startY)) < DRAG_THRESHOLD) return;
     dragging = true;
     section.classList.add("panel-dragging");
     document.body.classList.add("panel-order-dragging");
@@ -208,6 +266,7 @@ function bindDrag(key, grip) {
     if (event.button !== 0) return;
     event.preventDefault();
     grip.setPointerCapture(event.pointerId);
+    startX = pointerX = event.clientX;
     startY = pointerY = event.clientY;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -216,18 +275,20 @@ function bindDrag(key, grip) {
   });
 
   // ↑ and ↓ on the focused grip move the section one place (and not the
-  // step size, as they do elsewhere).
+  // step size, as they do elsewhere); in a bar, ← and → too.
   const onArrow = (event) => {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const keys = isPanelBar() ? ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+    if (!keys.includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.type !== "keydown") return;
     // One shown section up or down: past the hidden ones next to it.
     const at = order.indexOf(key);
-    const up = event.key === "ArrowUp";
+    const up = event.key === "ArrowUp" || event.key === "ArrowLeft";
+    const skip = (index) => !isShown(sections.get(order[index])) || (isPanelBar() && order[index] === MARKS);
     let other = at;
     do other += up ? -1 : 1;
-    while (other >= 0 && other < order.length && !isShown(sections.get(order[other])));
+    while (other >= 0 && other < order.length && skip(other));
     if (other < 0 || other >= order.length) return;
     if (moveTo(key, up ? other : other + 1)) grip.focus();
   };
@@ -265,4 +326,5 @@ export function bindPanelOrder() {
   order = [...defaultOrder];
   const saved = readOrder();
   if (saved.join() !== order.join()) layout(saved);
+  onPanelAxisChange(() => layout(order));
 }
