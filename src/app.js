@@ -202,10 +202,7 @@
  *                  panel's sections hidden; wiring marked "Panel
  *                  sections ("), panel-side.js (Settings › Layout: the
  *                  panel on the right, the left, or a bar at the top or
- *                  the bottom; wiring marked "Panel side ("),
- *                  panel-fold.js (in a bar, the sections that don't fit
- *                  folded into pills, with panel-fit.js; wiring marked
- *                  "Panel fold ("), updates.js (the pill that says an
+ *                  the bottom; wiring marked "Panel side ("), updates.js (the pill that says an
  *                  update is ready or out, from electron/updates.js;
  *                  wiring marked "Updates ("),
  *                  video-buttons.js (Settings › Layout: the video's
@@ -389,7 +386,6 @@ import { bindPanelOrder } from "./features/panel-order.js"; // Panel order (src/
 import { bindPanelSections } from "./features/panel-sections.js"; // Panel sections (src/features/panel-sections.js)
 import { bindVideoButtons } from "./features/video-buttons.js"; // Video buttons (src/features/video-buttons.js)
 import { bindPanelSide } from "./features/panel-side.js"; // Panel side (src/features/panel-side.js)
-import { bindPanelFold } from "./features/panel-fold.js"; // Panel fold (src/features/panel-fold.js)
 import { bindUpdates } from "./features/updates.js"; // Updates (src/features/updates.js)
 import { bindTopbarAutohide } from "./features/topbar-autohide.js"; // Top bar autohide (src/features/topbar-autohide.js)
 import { bindVideoZoom, resetVideoZoom, videoZoomChanged, zoomVideoIn, zoomVideoOut } from "./features/video-zoom.js"; // Video zoom (src/features/video-zoom.js)
@@ -551,8 +547,8 @@ transport.on("jump", (time) => {
 // Esc undoes one thing at a time: a region being marked, then big video,
 // then the selected mark.
 function escape() {
-  // An open popover (the EQ's, the speeds', a folded section's from
-  // panel-fold.js) closes first, the innermost one: this key's
+  // An open popover (the EQ's, the speeds', a stem's) closes first, the
+  // innermost one: this key's
   // preventDefault (ui/shortcuts.js) keeps the page from closing it.
   const popover = [...document.querySelectorAll('[popover]:not([popover="manual"]):popover-open')].at(-1);
   if (popover) return /** @type {HTMLElement} */ (popover).hidePopover();
@@ -933,7 +929,6 @@ function start() {
   bindVideoZoom($("videoPane")); // Video zoom (src/features/video-zoom.js)
   bindVideoButtons(); // Video buttons (src/features/video-buttons.js)
   bindPanelSide(); // Panel side (src/features/panel-side.js)
-  bindPanelFold(); // Panel fold (src/features/panel-fold.js): after the order and the side
   bindUpdates(); // Updates (src/features/updates.js)
   bindTopbarAutohide(); // Top bar autohide (src/features/topbar-autohide.js)
   bindFocus();

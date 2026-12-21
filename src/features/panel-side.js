@@ -8,8 +8,13 @@
  * (style.css, the workspace's grid in section 5, and "The panel as a
  * bar"); the sections' order is laid out again when the axis changes
  * (features/panel-order.js).
+ *
+ * A bar that's wider than the window scrolls sideways, as the side panel
+ * scrolls down, and so does the marks' lane: the wheel turns them
+ * sideways, unless it's turning a knob.
  * ===================================================================== */
 
+import { $ } from "../ui/dom.js";
 import { getPrefs, onPrefsChange } from "../ui/prefs.js";
 
 /** Whether the panel is a bar (at the top or the bottom). @param {string} side */
@@ -38,7 +43,26 @@ function apply(layout) {
   if (changed) for (const listener of axisListeners) listener();
 }
 
+// The wheel over a bar's row (or the marks' lane) that's wider than the
+// window turns it sideways, unless a knob took it (ui/knob.js prevents the
+// default) or the wheel already goes sideways.
+/** @param {HTMLElement} strip */
+function wheelSideways(strip) {
+  strip.addEventListener(
+    "wheel",
+    (event) => {
+      if (!isPanelBar() || event.defaultPrevented || event.ctrlKey) return;
+      if (Math.abs(event.deltaX) >= Math.abs(event.deltaY) || strip.scrollWidth <= strip.clientWidth) return;
+      strip.scrollLeft += event.deltaY;
+      event.preventDefault();
+    },
+    { passive: false },
+  );
+}
+
 export function bindPanelSide() {
   apply(getPrefs("layout"));
   onPrefsChange("layout", apply);
+  wheelSideways(/** @type {HTMLElement} */ ($("panel").querySelector(".dock")));
+  wheelSideways($("marksList"));
 }

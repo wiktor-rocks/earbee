@@ -499,8 +499,8 @@ module.exports = async function (h) {
           dock: box($("#panel .dock")), lane: box($("#sidebar")), axis: document.documentElement.dataset.panelAxis,
           tops: [...new Set(groups.map((g) => Math.round(g.getBoundingClientRect().top)))], shown: groups.length,
           below: document.querySelector(".dock-below").children.length,
-          pills: [...document.querySelectorAll(".panel-pill")].filter((p) => p.checkVisibility()).length,
-          fits: $("#panel .dock").scrollWidth <= $("#panel .dock").clientWidth }; })()`);
+          scrolls: $("#panel .dock").scrollWidth > $("#panel .dock").clientWidth,
+          clear: groups.every((g) => g.getBoundingClientRect().bottom <= $("#panel .dock").getBoundingClientRect().top + $("#panel .dock").clientHeight + 0.5) }; })()`);
     const before = await rects();
     await js(`document.getElementById("settingsButton").click()`);
     await sleep(200);
@@ -521,66 +521,62 @@ module.exports = async function (h) {
     );
     check(
       "…its sections in one row, all in the first dock, the marks' lane above them",
-      bottom.tops.length === 1 &&
-        bottom.shown + bottom.pills === 7 &&
-        bottom.below === 0 &&
-        bottom.lane.bottom <= bottom.dock.top,
+      bottom.tops.length === 1 && bottom.shown === 7 && bottom.below === 0 && bottom.lane.bottom <= bottom.dock.top,
       JSON.stringify(bottom),
     );
     check("…and the bar no taller than 170 px", bottom.panel.height <= 170, JSON.stringify(bottom.panel));
     await shot("panel-bottom.png");
 
-    // The sections that don't fit fold into pills (features/panel-fold.js):
-    // at 1200 px some do, and the row needn't scroll; a pill opens its
-    // section above it, Esc closes it; a narrower window folds more, a pill
-    // shows its section's value as it changes; a wide one folds none.
+    // Wider than the window, the row scrolls sideways, as the side panel
+    // scrolls down (features/panel-side.js): its scrollbar under the
+    // modules, not over them; the wheel over it turns it sideways, over a
+    // knob turns the knob; the last section can be scrolled into view.
+    check(
+      "…wider than the window, the row scrolls sideways, its scrollbar under the modules",
+      bottom.scrolls && bottom.clear,
+      JSON.stringify({ scrolls: bottom.scrolls, clear: bottom.clear }),
+    );
+    const scrollLeft = () => js(`document.querySelector("#panel .dock").scrollLeft`);
+    const at = (selector) =>
+      js(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const title = await at(".pitch-group h2");
+    h.wc.sendInputEvent({ type: "mouseWheel", x: title.x, y: title.y, deltaX: 0, deltaY: -120 });
+    await sleep(200);
+    const wheeled = await scrollLeft();
+    await js(`document.querySelector("#panel .dock").scrollLeft = 0`);
+    const knob = await at(".mixer-group .knob");
+    const volumeBefore = await js(`volume.value`);
+    h.wc.sendInputEvent({ type: "mouseWheel", x: knob.x, y: knob.y, deltaX: 0, deltaY: -120 });
+    await sleep(200);
+    const knobTurned = (await js(`volume.value`)) !== volumeBefore && (await scrollLeft()) === 0;
+    await js(`(() => { volume.value = "100"; volume.dispatchEvent(new Event("input")); })()`);
+    check(
+      "…the wheel over the row turns it sideways; over a knob, it turns the knob",
+      wheeled > 0 && knobTurned,
+      JSON.stringify({ wheeled, knobTurned }),
+    );
+    await js(`(() => { const dock = document.querySelector("#panel .dock"); dock.scrollLeft = dock.scrollWidth; })()`);
+    await sleep(100);
+    const end =
+      await js(`(() => { const dock = document.querySelector("#panel .dock").getBoundingClientRect(), loop = document.querySelector(".loop-group").getBoundingClientRect();
+      return { loop: [Math.round(loop.left), Math.round(loop.right)], dock: [Math.round(dock.left), Math.round(dock.right)] }; })()`);
+    check(
+      "…scrolled to its end, the last section is all in view",
+      end.loop[0] >= end.dock[0] && end.loop[1] <= end.dock[1] + 1,
+      JSON.stringify(end),
+    );
+    await shot("panel-bottom-scrolled.png");
+    await js(`document.querySelector("#panel .dock").scrollLeft = 0`);
     const [width, height] = h.win.getSize();
-    check(
-      "…the sections that don't fit fold into pills at its end; the row needn't scroll",
-      bottom.pills > 0 && bottom.fits,
-      JSON.stringify({ pills: bottom.pills, shown: bottom.shown }),
-    );
-    const pillOpens = await js(`(async () => {
-      const pill = [...document.querySelectorAll(".panel-pill")].find((p) => p.checkVisibility());
-      pill.click();
-      await new Promise((done) => setTimeout(done, 100));
-      const pop = pill.popoverTargetElement, box = pop.getBoundingClientRect(), from = pill.getBoundingClientRect();
-      return { open: pop.matches(":popover-open"), above: box.bottom <= from.top, section: pop.querySelector(".dock-group")?.checkVisibility() ?? false,
-        grip: pop.querySelector(".panel-grip")?.checkVisibility() ?? false, title: pill.querySelector(".panel-pill-title").textContent };
-    })()`);
-    await shot("panel-bottom-fold.png");
-    key("Escape");
-    await sleep(150);
-    const closed = await js(
-      `[...document.querySelectorAll(".panel-fold-pop")].every((p) => !p.matches(":popover-open"))`,
-    );
-    check(
-      "…a pill opens its section above it, without its grip; Esc closes it",
-      pillOpens.open && pillOpens.above && pillOpens.section && !pillOpens.grip && closed,
-      JSON.stringify({ ...pillOpens, closed }),
-    );
     h.win.setSize(800, height);
     await sleep(400);
     const narrow = await rects();
-    await js(`(() => { volume.value = "50"; volume.dispatchEvent(new Event("input")); })()`);
-    await sleep(150);
-    const mixerPill =
-      await js(`(() => { const pill = [...document.querySelectorAll(".panel-pill")].find((p) => p.checkVisibility() && p.textContent.includes("Mixer"));
-      return pill ? pill.querySelector(".panel-pill-value").textContent : null; })()`);
     await shot("panel-bottom-narrow.png");
-    await js(`(() => { volume.value = "100"; volume.dispatchEvent(new Event("input")); })()`);
     check(
-      "…a narrower window folds more, and the Mixer's pill shows its volume as it changes",
-      narrow.pills > bottom.pills && narrow.fits && narrow.shown + narrow.pills === 7 && mixerPill === "50%",
-      JSON.stringify({ narrow: { pills: narrow.pills, shown: narrow.shown, fits: narrow.fits }, mixerPill }),
-    );
-    h.win.setSize(1900, height);
-    await sleep(400);
-    const wide = await rects();
-    check(
-      "…a wide one folds none",
-      wide.pills === 0 && wide.shown === 7 && wide.fits,
-      JSON.stringify({ pills: wide.pills, shown: wide.shown }),
+      "…a narrow window: still one row, every section in it, scrolling",
+      narrow.tops.length === 1 && narrow.shown === 7 && narrow.scrolls && narrow.clear,
+      JSON.stringify({ tops: narrow.tops, shown: narrow.shown, scrolls: narrow.scrolls, clear: narrow.clear }),
     );
     h.win.setSize(width, height);
     await sleep(400);
