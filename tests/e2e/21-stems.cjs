@@ -72,6 +72,16 @@ module.exports = async function (h) {
       };
     })()`);
   const press = (selector) => js(`document.querySelector(${JSON.stringify(`#stemsSection ${selector}`)}).click()`);
+  // Whether a control in the panel as a bar, scrolled to, is all inside the
+  // row (its scrollbar left out), with nothing over its middle.
+  const reachable = (selector) =>
+    js(`(() => {
+      const control = document.querySelector(${JSON.stringify(selector)});
+      control.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const dock = document.querySelector("#panel .dock"), box = dock.getBoundingClientRect(), r = control.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.top >= box.top && r.bottom <= box.top + dock.clientHeight && r.left >= box.left && r.right <= box.right && control.contains(at);
+    })()`);
   // Until `done(state)`, or `ms` have passed; the last state.
   async function waitFor(done, ms) {
     let state = await section();
@@ -373,6 +383,10 @@ module.exports = async function (h) {
       JSON.stringify(strips),
     );
     await shot("stems-bar.png");
+    check(
+      "stems: …and Show, for what's folded into Other, is all in the bar and can be clicked",
+      await reachable(".stems-show"),
+    );
     await press(`[data-stem="guitar"] .stems-name`);
     const opened =
       await js(`(() => { const pop = document.querySelector(".stems-menu:popover-open")?.getBoundingClientRect();
@@ -588,6 +602,17 @@ module.exports = async function (h) {
     JSON.stringify({ action: state.action, busy: state.busy, covered: partly?.covered }),
   );
   await shot("stems-partly.png");
+  // In the panel as a bar, what separates the rest is beside the strips:
+  // under them, it would be past the bar's bottom edge.
+  await js(`earbee.prefs.set("layout", "panelSide", "bottom")`);
+  await sleep(400);
+  check(
+    "stems: …in the panel as a bar, Separate the rest and Balance are all in it and can be clicked",
+    (await reachable(".stems-whole")) && (await reachable(".knob:has(#balance)")),
+  );
+  await shot("stems-bar-partly.png");
+  await js(`earbee.prefs.set("layout", "panelSide", "right")`);
+  await sleep(300);
 
   // Copies that couldn't be made: a save stops and says so, writing nothing.
   await waitFor((s) => s.preparing === null, 30_000);

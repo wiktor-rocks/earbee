@@ -4022,6 +4022,7 @@ body.panel-order-dragging * {
 
 :root[data-panel-axis="row"] {
   --bar-height: 112px;
+  --bar-title-height: 12.6px; /* a title's line (.dock h2): 10.5px × 1.2 */
 }
 
 :root[data-panel-axis="row"] .panel {
@@ -4038,6 +4039,7 @@ body.panel-order-dragging * {
   align-items: flex-start;
   overflow-x: auto;
   overflow-y: hidden;
+  scroll-padding-inline: 14px; /* what's brought into view isn't flush with the edge */
   scrollbar-width: thin;
 }
 
@@ -4063,7 +4065,8 @@ body.panel-order-dragging * {
   width: 100%;
 }
 
-/* Speed: the knob, then the presets and "…" under it. */
+/* Speed: the knob, then the presets and "…" under it. Its title is the
+   knob's label, at the top of its cell, in line with the others. */
 :root[data-panel-axis="row"] .speed-group {
   display: grid;
   grid-template-columns: auto auto;
@@ -4074,6 +4077,7 @@ body.panel-order-dragging * {
 
 :root[data-panel-axis="row"] .speed-group .knob-cell {
   grid-column: 1 / -1;
+  align-items: flex-start;
 }
 
 :root[data-panel-axis="row"] .speed-group .chips + .speed-more {
@@ -4087,11 +4091,14 @@ body.panel-order-dragging * {
   grid-template-columns: auto auto;
   align-content: start;
   justify-content: start;
-  gap: 4px 16px;
+  gap: 8px 16px;
 }
 
+/* No taller than the other titles, so they line up: the reset beside it is,
+   and reaches past it evenly. */
 :root[data-panel-axis="row"] .pitch-group > .dock-title {
   grid-column: 1 / -1;
+  height: var(--bar-title-height);
 }
 
 :root[data-panel-axis="row"] .tune-row {
@@ -4115,8 +4122,8 @@ body.panel-order-dragging * {
   display: grid;
   justify-content: start;
   grid-template-columns: auto auto;
-  grid-template-rows: auto auto auto;
-  align-content: start;
+  grid-template-rows: auto auto 1fr;
+  align-content: stretch; /* so the line before the stems is the whole height */
   gap: 6px 0;
 }
 
@@ -4128,6 +4135,7 @@ body.panel-order-dragging * {
   --knob-size: 26px;
 
   grid-column: 1;
+  align-self: start;
   padding-right: 14px;
 }
 
@@ -4140,7 +4148,7 @@ body.panel-order-dragging * {
 :root[data-panel-axis="row"] .mixer-group > .stems-part {
   grid-row: 1 / -1;
   grid-column: 2;
-  align-self: start;
+  align-self: stretch;
   padding: 0 0 0 14px;
   border-left: 1px solid var(--hairline);
 }

@@ -281,7 +281,10 @@ function bindDrag(key, grip) {
     do other += up ? -1 : 1;
     while (other >= 0 && other < order.length && skip(other));
     if (other < 0 || other >= order.length) return;
-    if (moveTo(key, up ? other : other + 1)) grip.focus();
+    if (!moveTo(key, up ? other : other + 1)) return;
+    grip.focus();
+    // In a bar, all of the moved section in view, not only its grip.
+    if (isPanelBar()) sections.get(key).scrollIntoView({ block: "nearest", inline: "nearest" });
   };
   grip.addEventListener("keydown", onArrow);
   grip.addEventListener("keyup", onArrow);

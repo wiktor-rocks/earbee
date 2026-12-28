@@ -34,6 +34,12 @@
   text-transform: uppercase;
 }
 
+/* The buttons, the progress and the notes: lines of the part itself (a box
+   of their own only in the panel as a bar, below). */
+.stems-side {
+  display: contents;
+}
+
 /* The button that separates them, across the part, like the ♩ button. */
 .stems-part .stems-action {
   flex: 1 1 100%;
@@ -211,24 +217,28 @@
   font-size: 12px;
 }
 
-/* In the panel as a bar (style.css, "The panel as a bar"): the part is a
-   column beside the Mixer's knobs, and each stem a strip, as on a mixing
-   desk: its knob, S and M under it, its name at the foot (which still
-   opens its panel). The lines and buttons one under the other. */
+/* In the panel as a bar (style.css, "The panel as a bar"): the part is
+   beside the Mixer's knobs, and each stem a strip, as on a mixing desk: its
+   knob, S and M under it, its name at the foot (which still opens its
+   panel). The buttons, the progress and the notes go under the heading, or
+   beside the strips once there are any: under them there's no room, and
+   what's past the bar's height can't be reached. */
 :root[data-panel-axis="row"] .stems-part {
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: 6px;
+  display: grid;
+  grid-template-rows: auto auto;
+  align-content: start;
+  justify-content: start;
+  gap: 6px 14px;
 }
 
-:root[data-panel-axis="row"] .stems-part > * {
-  flex: none;
-  max-width: 360px;
+:root[data-panel-axis="row"] .stems-part[hidden] {
+  display: none;
 }
 
+/* As tall as a section's title, so the headings line up; the reset is
+   taller, and reaches past it evenly. */
 :root[data-panel-axis="row"] .stems-head {
-  width: 100%;
+  height: var(--bar-title-height);
 }
 
 :root[data-panel-axis="row"] .stems-mixer {
@@ -236,6 +246,36 @@
 
   display: flex;
   gap: 4px;
+}
+
+:root[data-panel-axis="row"] .stems-mixer[hidden] {
+  display: none;
+}
+
+:root[data-panel-axis="row"] .stems-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+:root[data-panel-axis="row"] .stems-side > * {
+  flex: none;
+  max-width: 360px;
+}
+
+:root[data-panel-axis="row"] .stems-note {
+  max-width: 230px;
+}
+
+:root[data-panel-axis="row"] .stems-mixer:not([hidden]) + .stems-side {
+  grid-row: 1 / -1;
+  grid-column: 2;
+}
+
+/* Nothing in it: no gap for it either. */
+:root[data-panel-axis="row"] .stems-side:not(:has(> :not([hidden]))) {
+  display: none;
 }
 
 :root[data-panel-axis="row"] .stems-row {
@@ -266,9 +306,13 @@
   padding: 0 5px;
 }
 
-:root[data-panel-axis="row"] :is(.stems-folded, .stems-note, .stems-busy) {
-  overflow: hidden;
-  margin: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* What's folded into Other: beside the strips, over as many lines as it
+   takes, so Show is always there. */
+:root[data-panel-axis="row"] .stems-folded {
+  flex: none;
+  align-self: center;
+  width: max-content;
+  max-width: 130px;
+  margin: 0 0 0 6px;
+  line-height: 1.25;
 }

@@ -556,6 +556,49 @@ module.exports = async function (h) {
       wheeled > 0 && knobTurned,
       JSON.stringify({ wheeled, knobTurned }),
     );
+    // Scrolled back with the pointer still, Volume comes under it: the wheel
+    // goes on scrolling, and turns the knob only once the pointer moves.
+    await js(`(() => { const dock = document.querySelector("#panel .dock"); dock.scrollLeft = dock.scrollWidth; })()`);
+    await sleep(100);
+    const wheelAt = async (x) => {
+      h.wc.sendInputEvent({ type: "mouseWheel", x, y: knob.y, deltaX: 0, deltaY: 120 });
+      await sleep(60);
+    };
+    for (let i = 0; i < 8; i++) await wheelAt(knob.x);
+    const still = { volume: await js(`volume.value`), scrolled: await scrollLeft() };
+    await wheelAt(knob.x + 2);
+    const movedTo = await js(`volume.value`);
+    await js(`(() => { volume.value = "100"; volume.dispatchEvent(new Event("input")); })()`);
+    check(
+      "…a knob scrolled under a still pointer isn't turned, until the pointer moves",
+      still.volume === "100" && still.scrolled === 0 && Number(movedTo) > 100,
+      JSON.stringify({ still, movedTo }),
+    );
+
+    // The titles in line, and Tab onto a control half out of the row ("…").
+    const titles = await js(`[...document.querySelectorAll("#panel .dock-group h2, .stems-head h3")]
+      .filter((t) => t.checkVisibility() && !t.closest("[popover]"))
+      .map((t) => { const r = t.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); })`);
+    check("…the sections' titles are in line", Math.max(...titles) - Math.min(...titles) <= 1, JSON.stringify(titles));
+    const halfOut =
+      await js(`(() => { const dock = document.querySelector("#panel .dock"), box = dock.getBoundingClientRect();
+      const after = document.querySelector(".pitch-group > .panel-grip"), control = document.getElementById("speedMore");
+      dock.scrollLeft = 0;
+      dock.scrollLeft = control.getBoundingClientRect().left + control.offsetWidth / 2 - box.left;
+      after.focus({ preventScroll: true });
+      return control.getBoundingClientRect().left < box.left; })()`);
+    h.key("Tab", ["shift"]);
+    await sleep(100);
+    const tabbed =
+      await js(`(() => { const dock = document.querySelector("#panel .dock").getBoundingClientRect(), r = document.activeElement.getBoundingClientRect();
+      return { id: document.activeElement.id, in: r.left >= dock.left && r.right <= dock.right }; })()`);
+    check(
+      "…Tab onto a control half out of the row brings all of it in",
+      halfOut && tabbed.id === "speedMore" && tabbed.in,
+      JSON.stringify({ halfOut, tabbed }),
+    );
+    await js(`document.activeElement.blur()`);
+
     await js(`(() => { const dock = document.querySelector("#panel .dock"); dock.scrollLeft = dock.scrollWidth; })()`);
     await sleep(100);
     const end =
