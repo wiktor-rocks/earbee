@@ -918,16 +918,13 @@ function build(section) {
   });
   // A part of the Mixer (index.html): its own small heading, the reset
   // beside it. While the rest is separated, the mixer shows above its
-  // progress. The two buttons: the loop alone, the whole song.
+  // progress. The two buttons: the loop alone, the whole song. What isn't
+  // the mixer is in a box of its own, for the panel as a bar, where it goes
+  // beside the mixer (stems.css; in a side panel the box isn't there).
   section.append(
     element("div", { className: "stems-head" }, element("h3", { textContent: "Stems" }), reset),
     mixer,
-    loopAction,
-    action,
-    busy,
-    preparing,
-    heldNote,
-    unsupported,
+    element("div", { className: "stems-side" }, loopAction, action, busy, preparing, heldNote, unsupported),
   );
   onClick(loopAction, () => separate({ onlyLoop: true }));
   onClick(action, () => separate());

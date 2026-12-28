@@ -399,7 +399,7 @@ module.exports = async function (h) {
   await sleep(300);
   check("turned off, the bar is back in the layout", JSON.stringify(await bars()) === JSON.stringify(inLayout));
 
-  // Show in the side panel (features/panel-sections.js): all ticked at
+  // Show in the panel (features/panel-sections.js): all ticked at
   // first; an unticked section is put away, and comes back when ticked.
   // Kept as the hidden ones (layout.hiddenSections).
   {
@@ -416,7 +416,7 @@ module.exports = async function (h) {
     await sleep(200);
     await tab("layout");
     check(
-      "Show in the side panel: every section ticked at first",
+      "Show in the panel: every section ticked at first",
       await js(`[...${row("layout", "hiddenSections")}.querySelectorAll("input")].every((input) => input.checked)`),
     );
     await tick("loop");
@@ -486,6 +486,194 @@ module.exports = async function (h) {
     check("…back on the right, as it was", JSON.stringify(await boxes()) === JSON.stringify(before));
   }
 
+  // The panel as a bar (features/panel-side.js, style.css "The panel as a
+  // bar"): at the bottom between the stage and the transport, at the top
+  // between the top bar and the stage; the stage takes the whole width, the
+  // sections are one row, the marks a lane on the stage's side.
+  {
+    const rects = () =>
+      js(`(() => { const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) }; };
+        const $ = (s) => document.querySelector(s);
+        const groups = [...document.querySelectorAll("#panel .dock-group")].filter((g) => g.getClientRects().length);
+        return { panel: box($("#panel")), stage: box($("#stage")), transport: box($(".transport")), workspace: box($("#workspace")),
+          dock: box($("#panel .dock")), lane: box($("#sidebar")), axis: document.documentElement.dataset.panelAxis,
+          tops: [...new Set(groups.map((g) => Math.round(g.getBoundingClientRect().top)))], shown: groups.length,
+          below: document.querySelector(".dock-below").children.length,
+          scrolls: $("#panel .dock").scrollWidth > $("#panel .dock").clientWidth,
+          clear: groups.every((g) => g.getBoundingClientRect().bottom <= $("#panel .dock").getBoundingClientRect().top + $("#panel .dock").clientHeight + 0.5) }; })()`);
+    const before = await rects();
+    await js(`document.getElementById("settingsButton").click()`);
+    await sleep(200);
+    await tab("layout");
+    await choose("layout", "panelSide", "bottom");
+    await js(`document.getElementById("settingsDialog").close()`);
+    await sleep(300);
+    const bottom = await rects();
+    check(
+      "The panel at the bottom: saved; a bar between the stage and the transport, the stage the whole width",
+      saved().layout?.panelSide === "bottom" &&
+        bottom.axis === "row" &&
+        bottom.panel.top >= bottom.stage.bottom &&
+        bottom.transport.top >= bottom.panel.bottom &&
+        bottom.stage.width === bottom.workspace.width &&
+        bottom.panel.width === bottom.workspace.width,
+      JSON.stringify(bottom),
+    );
+    check(
+      "…its sections in one row, all in the first dock, the marks' lane above them",
+      bottom.tops.length === 1 && bottom.shown === 7 && bottom.below === 0 && bottom.lane.bottom <= bottom.dock.top,
+      JSON.stringify(bottom),
+    );
+    check("…and the bar no taller than 170 px", bottom.panel.height <= 170, JSON.stringify(bottom.panel));
+    await shot("panel-bottom.png");
+
+    // Wider than the window, the row scrolls sideways, as the side panel
+    // scrolls down (features/panel-side.js): its scrollbar under the
+    // modules, not over them; the wheel over it turns it sideways, over a
+    // knob turns the knob; the last section can be scrolled into view.
+    check(
+      "…wider than the window, the row scrolls sideways, its scrollbar under the modules",
+      bottom.scrolls && bottom.clear,
+      JSON.stringify({ scrolls: bottom.scrolls, clear: bottom.clear }),
+    );
+    const scrollLeft = () => js(`document.querySelector("#panel .dock").scrollLeft`);
+    const at = (selector) =>
+      js(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const title = await at(".pitch-group h2");
+    h.wc.sendInputEvent({ type: "mouseWheel", x: title.x, y: title.y, deltaX: 0, deltaY: -120 });
+    await sleep(200);
+    const wheeled = await scrollLeft();
+    await js(`document.querySelector("#panel .dock").scrollLeft = 0`);
+    const knob = await at(".mixer-group .knob");
+    const volumeBefore = await js(`volume.value`);
+    h.wc.sendInputEvent({ type: "mouseWheel", x: knob.x, y: knob.y, deltaX: 0, deltaY: -120 });
+    await sleep(200);
+    const knobTurned = (await js(`volume.value`)) !== volumeBefore && (await scrollLeft()) === 0;
+    await js(`(() => { volume.value = "100"; volume.dispatchEvent(new Event("input")); })()`);
+    check(
+      "…the wheel over the row turns it sideways; over a knob, it turns the knob",
+      wheeled > 0 && knobTurned,
+      JSON.stringify({ wheeled, knobTurned }),
+    );
+    // Scrolled back with the pointer still, Volume comes under it: the wheel
+    // goes on scrolling, and turns the knob only once the pointer moves.
+    await js(`(() => { const dock = document.querySelector("#panel .dock"); dock.scrollLeft = dock.scrollWidth; })()`);
+    await sleep(100);
+    const wheelAt = async (x) => {
+      h.wc.sendInputEvent({ type: "mouseWheel", x, y: knob.y, deltaX: 0, deltaY: 120 });
+      await sleep(60);
+    };
+    for (let i = 0; i < 8; i++) await wheelAt(knob.x);
+    const still = { volume: await js(`volume.value`), scrolled: await scrollLeft() };
+    await wheelAt(knob.x + 2);
+    const movedTo = await js(`volume.value`);
+    await js(`(() => { volume.value = "100"; volume.dispatchEvent(new Event("input")); })()`);
+    check(
+      "…a knob scrolled under a still pointer isn't turned, until the pointer moves",
+      still.volume === "100" && still.scrolled === 0 && Number(movedTo) > 100,
+      JSON.stringify({ still, movedTo }),
+    );
+
+    // The titles in line, and Tab onto a control half out of the row ("…").
+    const titles = await js(`[...document.querySelectorAll("#panel .dock-group h2, .stems-head h3")]
+      .filter((t) => t.checkVisibility() && !t.closest("[popover]"))
+      .map((t) => { const r = t.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); })`);
+    check("…the sections' titles are in line", Math.max(...titles) - Math.min(...titles) <= 1, JSON.stringify(titles));
+    const halfOut =
+      await js(`(() => { const dock = document.querySelector("#panel .dock"), box = dock.getBoundingClientRect();
+      const after = document.querySelector(".pitch-group > .panel-grip"), control = document.getElementById("speedMore");
+      dock.scrollLeft = 0;
+      dock.scrollLeft = control.getBoundingClientRect().left + control.offsetWidth / 2 - box.left;
+      after.focus({ preventScroll: true });
+      return control.getBoundingClientRect().left < box.left; })()`);
+    h.key("Tab", ["shift"]);
+    await sleep(100);
+    const tabbed =
+      await js(`(() => { const dock = document.querySelector("#panel .dock").getBoundingClientRect(), r = document.activeElement.getBoundingClientRect();
+      return { id: document.activeElement.id, in: r.left >= dock.left && r.right <= dock.right }; })()`);
+    check(
+      "…Tab onto a control half out of the row brings all of it in",
+      halfOut && tabbed.id === "speedMore" && tabbed.in,
+      JSON.stringify({ halfOut, tabbed }),
+    );
+    await js(`document.activeElement.blur()`);
+
+    await js(`(() => { const dock = document.querySelector("#panel .dock"); dock.scrollLeft = dock.scrollWidth; })()`);
+    await sleep(100);
+    const end =
+      await js(`(() => { const dock = document.querySelector("#panel .dock").getBoundingClientRect(), loop = document.querySelector(".loop-group").getBoundingClientRect();
+      return { loop: [Math.round(loop.left), Math.round(loop.right)], dock: [Math.round(dock.left), Math.round(dock.right)] }; })()`);
+    check(
+      "…scrolled to its end, the last section is all in view",
+      end.loop[0] >= end.dock[0] && end.loop[1] <= end.dock[1] + 1,
+      JSON.stringify(end),
+    );
+    await shot("panel-bottom-scrolled.png");
+    await js(`document.querySelector("#panel .dock").scrollLeft = 0`);
+    const [width, height] = h.win.getSize();
+    h.win.setSize(800, height);
+    await sleep(400);
+    const narrow = await rects();
+    await shot("panel-bottom-narrow.png");
+    check(
+      "…a narrow window: still one row, every section in it, scrolling",
+      narrow.tops.length === 1 && narrow.shown === 7 && narrow.scrolls && narrow.clear,
+      JSON.stringify({ tops: narrow.tops, shown: narrow.shown, scrolls: narrow.scrolls, clear: narrow.clear }),
+    );
+    h.win.setSize(width, height);
+    await sleep(400);
+
+    // Popovers open away from the window's edge: up from a bar at the
+    // bottom, down from one at the top.
+    const eqOpens = () =>
+      js(`(() => { eqPopover.showPopover(); const pop = eqPopover.getBoundingClientRect(), from = eqOpen.getBoundingClientRect();
+        eqPopover.hidePopover(); return { above: pop.bottom <= from.top, below: pop.top >= from.bottom, inWindow: pop.top >= 0 && pop.bottom <= innerHeight }; })()`);
+    const upward = await eqOpens();
+    check("…the EQ's popover opens above the bar", upward.above && upward.inWindow, JSON.stringify(upward));
+    const theme = saved().theme?.choice ?? "auto";
+    await js(`earbee.prefs.set("theme", "choice", "earbee-light")`);
+    await sleep(300);
+    await shot("panel-bottom-light.png");
+    await js(`earbee.prefs.set("theme", "choice", ${JSON.stringify(theme)})`);
+
+    await js(`earbee.prefs.set("layout", "panelSide", "top")`);
+    await sleep(300);
+    const top = await rects();
+    check(
+      "The panel at the top: a bar between the top bar and the stage, the marks' lane under the sections",
+      top.axis === "row" &&
+        top.panel.top === top.workspace.top &&
+        top.stage.top >= top.panel.bottom &&
+        top.transport.top >= top.stage.bottom &&
+        top.lane.top >= top.dock.bottom,
+      JSON.stringify(top),
+    );
+    await shot("panel-top.png");
+    const downward = await eqOpens();
+    check("…the EQ's popover opens below it", downward.below && downward.inWindow, JSON.stringify(downward));
+
+    await js(`document.getElementById("sidebarToggle").click()`);
+    await sleep(200);
+    const away = await rects();
+    check(
+      "…put away, the stage takes the whole height",
+      away.stage.top === away.workspace.top && away.transport.bottom === away.workspace.bottom,
+      JSON.stringify(away),
+    );
+    await js(`document.getElementById("sidebarToggle").click()`);
+    await js(`earbee.prefs.set("layout", "panelSide", "right")`);
+    await sleep(300);
+    const back = await rects();
+    check(
+      "…back on the right, as it was",
+      back.axis === "column" &&
+        JSON.stringify(back.panel) === JSON.stringify(before.panel) &&
+        back.below === before.below,
+      JSON.stringify({ before, back }),
+    );
+  }
+
   // The notifications (ui/toast.js): one stack on the transport's top right
   // corner, wherever the side panel is; a notice or an error stays (one at a
   // time, at the bottom), a confirmation fades; a click removes any of them
@@ -514,6 +702,14 @@ module.exports = async function (h) {
     await sleep(300);
     const left = await js(`__stackPlace()`);
     check("…and with the panel on the left", left.onTransport && left.fits, JSON.stringify(left));
+    // With the panel a bar at the bottom: 12 px above the bar (over the
+    // waveform, not over the marks' lane), at the transport's right end.
+    await js(`earbee.prefs.set("layout", "panelSide", "bottom")`);
+    await sleep(300);
+    const overBar =
+      await js(`(() => { const place = __stackPlace(); const bar = document.getElementById("panel").getBoundingClientRect();
+      return { ...place, barTop: Math.round(bar.top), above: Math.abs(place.bottom - (bar.top - 12)) <= 1 && Math.abs(place.right - place.want.right) <= 1 }; })()`);
+    check("…and 12 px above the panel as a bar at the bottom", overBar.above, JSON.stringify(overBar));
     await js(`earbee.prefs.set("layout", "panelSide", "right")`);
     await sleep(200);
 

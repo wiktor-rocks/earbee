@@ -477,6 +477,104 @@ module.exports = async function (h) {
   await js(`import("./src/features/panel-order.js").then(({ resetPanelOrder }) => resetPanelOrder())`);
   await sleep(300);
 
+  // The panel as a bar (Settings › Layout › The panel, at the bottom;
+  // style.css "The panel as a bar"): the marks a lane of chips in one row
+  // that scrolls sideways, the selected one brought into view, no grip on
+  // the lane; the sections one row, moved along it with ← and → on a
+  // focused grip or dragged sideways.
+  {
+    await js(`earbee.prefs.set("layout", "panelSide", "bottom")`);
+    await sleep(400);
+    const marksStore = `import("./src/context.js").then(({ marks }) => marks)`;
+    const added = await js(`${marksStore}.then((marks) => [
+      marks.addPoint(0.5, { label: "Intro" }).id,
+      marks.addRegion(1, 2.5, { label: "Verse riff" }).id,
+      ...Array.from({ length: 16 }, (_, i) => marks.addPoint(3 + i * 0.15, { label: "Bar " + (i + 1) }).id),
+    ])`);
+    await sleep(300);
+    const lane = await js(`(() => {
+      const chips = [...document.querySelectorAll("#marksList .mark-row")];
+      const tops = new Set(chips.map((chip) => Math.round(chip.getBoundingClientRect().top)));
+      const list = document.getElementById("marksList");
+      const grip = document.querySelector(".sidebar-head > .panel-grip");
+      return { chips: chips.length, tops: tops.size, height: Math.round(chips[0].getBoundingClientRect().height),
+        scrolls: list.scrollWidth > list.clientWidth, gripShown: grip ? grip.checkVisibility() : false };
+    })()`);
+    check(
+      "the panel as a bar: the marks are chips in one row that scrolls sideways; the lane has no grip",
+      lane.chips >= added.length && lane.tops === 1 && lane.height <= 30 && lane.scrolls && !lane.gripShown,
+      JSON.stringify(lane),
+    );
+    await js(`import("./src/features/marks.js").then(({ selectMark }) => selectMark(${JSON.stringify(added.at(-1))}))`);
+    await sleep(300);
+    const inView = await js(`(() => {
+      const list = document.getElementById("marksList").getBoundingClientRect();
+      const chip = document.querySelector("#marksList .mark-row.selected").getBoundingClientRect();
+      return { list: [Math.round(list.left), Math.round(list.right)], chip: [Math.round(chip.left), Math.round(chip.right)] };
+    })()`);
+    check(
+      "…the selected mark's chip is brought into view",
+      inView.chip[0] >= inView.list[0] - 1 && inView.chip[1] <= inView.list[1] + 1,
+      JSON.stringify(inView),
+    );
+    await shot("panel-bar-marks.png");
+
+    const rowOrder = () =>
+      js(`[...document.querySelectorAll("#panel > .dock > .dock-group")].map((part) =>
+        [...part.classList].find((name) => name !== "dock-group" && name.endsWith("-group")).slice(0, -6))`);
+    const rowBefore = await rowOrder();
+    await js(`document.querySelector(".speed-group > .panel-grip").focus()`);
+    key("Right");
+    await sleep(100);
+    const moved = await rowOrder();
+    check(
+      "…→ on a focused grip moves its section one place along the row",
+      moved[0] === rowBefore[1] &&
+        moved[1] === "speed" &&
+        (await js(`document.querySelector(".dock-below").children.length`)) === 0,
+      JSON.stringify({ rowBefore, moved }),
+    );
+    key("Left");
+    await sleep(100);
+    check("…and ← moves it back", (await rowOrder()).join() === rowBefore.join(), JSON.stringify(await rowOrder()));
+
+    // A drag sideways: Pitch's grip dropped on Speed's left half.
+    const from = await middle(".pitch-group > .panel-grip");
+    const speed = await js(`(() => { const r = document.querySelector(".speed-group").getBoundingClientRect();
+      return { x: Math.round(r.left + 12), y: Math.round(r.top + r.height / 2) }; })()`);
+    wc.sendInputEvent({ type: "mouseDown", x: from.x, y: from.y, button: "left", clickCount: 1 });
+    for (let i = 1; i <= 8; i++) {
+      wc.sendInputEvent({
+        type: "mouseMove",
+        x: Math.round(from.x + ((speed.x - from.x) * i) / 8),
+        y: from.y,
+        button: "left",
+      });
+      await sleep(30);
+    }
+    const line = await js(`(() => { const r = document.querySelector(".panel-drop-line").getBoundingClientRect();
+      return { width: Math.round(r.width), height: Math.round(r.height) }; })()`);
+    await shot("panel-bar-drag.png");
+    wc.sendInputEvent({ type: "mouseUp", x: speed.x, y: from.y, button: "left", clickCount: 1 });
+    await sleep(150);
+    const dragged = await rowOrder();
+    check(
+      "…a sideways drag puts Pitch before Speed, with an upright drop line while dragging",
+      dragged[0] === "pitch" && dragged[1] === "speed" && line.height > line.width,
+      JSON.stringify({ dragged, line }),
+    );
+
+    await js(`${marksStore}.then((marks) => ${JSON.stringify(added)}.forEach((id) => marks.remove(id)))`);
+    await js(`import("./src/features/panel-order.js").then(({ resetPanelOrder }) => resetPanelOrder())`);
+    await js(`earbee.prefs.set("layout", "panelSide", "right")`);
+    await sleep(400);
+    check(
+      "…back on the right: the sections in the default order, the marks between the docks",
+      (await panelOrder()).join() === defaultOrder.join(),
+      JSON.stringify(await panelOrder()),
+    );
+  }
+
   /* ---------- The right-click menu: a region and the loop ---------- */
 
   await ensurePaused();

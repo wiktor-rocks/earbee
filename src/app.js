@@ -201,8 +201,8 @@
  *                  panel-sections.js (Settings › Layout: the side
  *                  panel's sections hidden; wiring marked "Panel
  *                  sections ("), panel-side.js (Settings › Layout: the
- *                  side panel on the right or the left; wiring marked
- *                  "Panel side ("), updates.js (the pill that says an
+ *                  panel on the right, the left, or a bar at the top or
+ *                  the bottom; wiring marked "Panel side ("), updates.js (the pill that says an
  *                  update is ready or out, from electron/updates.js;
  *                  wiring marked "Updates ("),
  *                  video-buttons.js (Settings › Layout: the video's
@@ -547,6 +547,11 @@ transport.on("jump", (time) => {
 // Esc undoes one thing at a time: a region being marked, then big video,
 // then the selected mark.
 function escape() {
+  // An open popover (the EQ's, the speeds', a stem's) closes first, the
+  // innermost one: this key's
+  // preventDefault (ui/shortcuts.js) keeps the page from closing it.
+  const popover = [...document.querySelectorAll('[popover]:not([popover="manual"]):popover-open')].at(-1);
+  if (popover) return /** @type {HTMLElement} */ (popover).hidePopover();
   if (!isMarkingRegion() && leaveBigVideo()) return; // Big video (src/features/big-video.js)
   cancelMarking();
 }
