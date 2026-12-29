@@ -43,6 +43,32 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-29: The panel at the top or the bottom, as a bar
+
+- **What:** Settings › Layout › **The panel** has two more places, **At the top** and **At the bottom**, beside the left and the right. There the panel is a bar across the window, and the waveform and the picture get the whole width:
+  - at the bottom it's between the waveform and the transport; at the top, between the top bar and the picture;
+  - the same sections side by side, each with its title on top: Pitch's knobs next to each other, the stems as strips (knob, S and M, name) beside Volume and Balance;
+  - the marks are a lane of chips on the waveform's side of the bar, in one line that scrolls sideways; the selected one is brought into view;
+  - wider than the window, the row scrolls sideways: the wheel, a sideways wheel or its scrollbar. The wheel over a knob turns the knob, but while the row scrolls it goes on scrolling until the pointer moves, so a knob that passes under the pointer isn't turned;
+  - sections are moved along the row by dragging their grip, or with ← and → on it;
+  - Tab brings the control it lands on all into view;
+  - popovers and menus open away from the window's edge, and the notifications show above a bar at the bottom.
+
+  Also, anywhere: Esc closes an open popover first (the EQ's and the speeds' didn't close with it).
+
+- **Why:** a user asked for it twice: "i would prefer the side panel to top or bottom, gives more space to waveform". The owner chose this design (D1) from a canvas of several, and sideways scrolling over folding sections that don't fit (built, then removed).
+- **How:**
+  - `features/panel-side.js` marks `<html>` with `data-panel-side` and `data-panel-axis` ("row" for a bar); the rest is CSS on those, with nothing in `index.html` changed but two labels;
+  - in a bar, `panel-order.js` puts every sound section in the first dock, in the saved order; the marks' place in that order is kept for the side panel;
+  - the wheel's hold remembers where the pointer was when the row last scrolled, and compares: the browser sends a pointermove of its own when the page scrolls under a still pointer, so that can't end it. A press ends it too;
+  - every cell is `--bar-height` tall and what's past it can't be reached, so the stems' buttons, progress and notes are in a box of their own (`.stems-side`), beside the strips once there are any. In a side panel the box is `display: contents`, and nothing changes;
+  - a stem's panel is anchored to its whole strip in a bar, to its name in a side panel.
+- **Where:** `src/features/panel-side.js`, `src/features/panel-order.js`, `src/features/stems/dock.js`, `src/features/stems/index.js` (`build`), `src/features/stems/stems.css`, `src/features/layout.js`, `src/prefs/index.js` (`panelSide`), `src/app.js` (`escape`), `index.html`, `style.css` ("The panel as a bar", and the workspace's grid), `docs/glossary.md`; tests in `tests/e2e/13-settings.cjs`, `14-marks.cjs`, `20-beats.cjs`, `21-stems.cjs` and `tests/unit/prefs.test.mjs`.
+- **Verified by:** the full `npm test` on the merge: 688 unit (2 skipped), 990 e2e, 48 smoke.
+  - Used by script with real mouse and key events, at the top and the bottom: every control, Tab both ways, every cell from 900 to 1920 px wide with stems not separated, partly separated, ready and folded, up to 33 marks, a video, light and dark themes. It found four faults, all fixed: the button that separates the rest of the song was under the bar's edge, Show (for folded stems) was under the EQ, scrolling past Volume turned it, and Tab left controls half out of view.
+  - In a real window with a 5-minute video, before those fixes: no gap between frames over 50 ms while scrolling, turning knobs or resizing.
+  - Not checked: sound dropouts, a real touchpad, Windows, a Mac. Known: EQ, Beats, Points and Loop leave space unused, while the row needs about 1460 px (1640 with stems).
+
 ## 2026-12-21: A Mac's menu brings a minimised window back before sending it a command
 
 - **What:** on a Mac, a command from the menu bar always goes to a window you can see. When no EarBee window is in front (EarBee's only window minimised with ⌘M, say), the newest window is restored and brought to the front first, then gets the command. A video window's own app window is only restored if it's minimised, so the video window stays in front. A dialog already left up on a minimised window comes back into view when any menu item is chosen. The command itself is still dropped, as before.
