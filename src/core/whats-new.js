@@ -17,6 +17,7 @@ export const WHATS_NEW = {
   // The owner's own words, one or two sentences; empty: no note on the card.
   note: "",
   items: [
+    "The panel can go at the top or the bottom, for more room for the waveform (Settings › Layout).",
     "Undo and redo for marks and regions.",
     "On a Mac, the menu bar has File › Open, Open Recent, Save and the rest.",
     "Shortcuts show the keys as your keyboard prints them, and you can set your own in Settings › Shortcuts.",

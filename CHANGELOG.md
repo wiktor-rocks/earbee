@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-29: What's new names the panel at the top or the bottom
+
+- **What:** the welcome screen's What's new in 0.5.0 has a ninth line, its first: "The panel can go at the top or the bottom, for more room for the waveform (Settings › Layout)."
+- **Why:** the list was written before the panel was merged. The owner approved the line.
+- **How:** one more item in the data; nothing else changes.
+- **Where:** `src/core/whats-new.js` (`WHATS_NEW.items`).
+- **Verified by:** `npm run check`; 688 unit, 48 smoke; the welcome screen's screenshot looked at (`welcome-news.png`). Not yet a full `npm test` with nothing failing: two whole runs, with another EarBee open, each had one failure out of 990 e2e (pasting a link; "← ← ← go back a beat each"), and both checks passed with their topics run alone.
+
 ## 2026-12-29: The panel at the top or the bottom, as a bar
 
 - **What:** Settings › Layout › **The panel** has two more places, **At the top** and **At the bottom**, beside the left and the right. There the panel is a bar across the window, and the waveform and the picture get the whole width:
