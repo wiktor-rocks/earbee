@@ -408,6 +408,15 @@ module.exports = async function (h) {
     u = await ui();
     check("no network is explained", u.error && u.message.startsWith("Couldn't reach the site"), u.message);
 
+    await download("https://fake.test/bot", "audio");
+    await waitIdle();
+    u = await ui();
+    check(
+      "YouTube's bot check is explained, without yt-dlp's command-line advice",
+      u.error && u.message.startsWith("YouTube is asking to confirm") && !u.message.includes("--cookies"),
+      u.message,
+    );
+
     await download("https://fake.test/forbidden", "audio");
     await waitIdle();
     u = await ui();

@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: YouTube's "confirm you're not a bot" is explained
+
+- **What:** when YouTube asks to confirm you're not a bot, EarBee says so in plain words and what to try: later, or from another network. It used to show yt-dlp's own message, with advice for its command line (`--cookies-from-browser`). That advice is cut from its other messages too, such as the one for an age-restricted video.
+- **Why:** seen on the owner's Windows computer (2026-12-05); nobody can follow that advice in EarBee.
+- **How:** `explainFailure` knows the message (with either apostrophe) and drops everything from "Use --cookies" on in any other. Downloads and searches both use it.
+- **Where:** `electron/downloader.js` (`explainFailure`); `tests/unit/downloader.test.mjs`, `tests/fake-yt-dlp.cjs` (`/bot`), `tests/e2e/09-downloads.cjs`.
+- **Verified by:** `npm run check`, 697 unit, topic 09 with the stand-in yt-dlp. Not with YouTube's real check.
+
 ## 2026-12-30: What's new: the owner's note, and one line less
 
 - **What:** the welcome screen's What's new in 0.5.0 has the owner's note above its list, and eight lines instead of nine: "Settings › Shortcuts has a search, and Reset to default asks first" is gone.

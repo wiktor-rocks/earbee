@@ -114,7 +114,13 @@ function explainFailure(stderrLines) {
   if (/HTTP Error 403/.test(message)) {
     return "YouTube refused the download (HTTP 403). Try again in a minute; if it keeps happening, YouTube may have changed and the downloader needs its next update.";
   }
-  return message.replace(/\s*\(caused by .*\)$/, "");
+  // YouTube does this to some networks (often a VPN's) and to busy ones.
+  if (/confirm you.re not a bot/i.test(message)) {
+    return "YouTube is asking to confirm you're not a bot, and EarBee can't sign in to YouTube. Try again later, or from another network (with a VPN, try turning it off).";
+  }
+  // yt-dlp's advice for its command line ("Use --cookies-from-browser …")
+  // is no use here, and always comes last.
+  return message.replace(/\s*\(caused by .*\)$/, "").replace(/\s*Use --cookies.*$/, "");
 }
 
 // The chapters the uploader gave the video ("0:00 Intro, 1:23 Verse…"),

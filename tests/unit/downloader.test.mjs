@@ -92,6 +92,25 @@ describe("explainFailure", () => {
     assert.match(explain("ERROR: Unsupported URL: https://example.com/"), /isn't a video/);
   });
 
+  test("YouTube's bot check, whichever apostrophe yt-dlp prints", () => {
+    for (const apostrophe of ["'", "’"]) {
+      const message = explain(
+        `ERROR: [youtube] abc: Sign in to confirm you${apostrophe}re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ  for how to manually pass cookies.`,
+      );
+      assert.match(message, /^YouTube is asking to confirm you're not a bot/);
+      assert.doesNotMatch(message, /--cookies|github/);
+    }
+  });
+
+  test("yt-dlp's command-line advice is left out", () => {
+    assert.equal(
+      explain(
+        "ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users. Use --cookies-from-browser or --cookies for the authentication. See https://github.com/yt-dlp for more",
+      ),
+      "Sign in to confirm your age. This video may be inappropriate for some users.",
+    );
+  });
+
   test("no ERROR line", () => {
     assert.equal(explainFailure(["WARNING: something"]), "The download failed.");
   });

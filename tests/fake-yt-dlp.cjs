@@ -8,6 +8,7 @@
 //                               dl-video.webm when -f asks for video too
 //   https://fake.test/slow      the same, slowly (to test Cancel)
 //   https://fake.test/private   fails like a private video
+//   https://fake.test/bot       YouTube asks to confirm you're not a bot
 //   https://fake.test/offline   fails like yt-dlp without a network
 //   https://fake.test/forbidden YouTube refuses the stream (HTTP 403)
 //   https://fake.test/flaky     refuses once (403), then works like /song
@@ -76,6 +77,11 @@ const CHAPTERS = [
 fs.writeFileSync(path.join(__dirname, "output", "fake-yt-dlp-args.json"), JSON.stringify(args));
 (async () => {
   if (url.pathname === "/private") fail("[youtube] priv4te: Private video. Sign in if you've been granted access");
+  if (url.pathname === "/bot") {
+    fail(
+      "[youtube] b0t: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ  for how to manually pass cookies",
+    );
+  }
   if (url.pathname === "/offline") {
     fail(
       "[youtube] 0ffline: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution> (caused by TransportError('<urlopen error [Errno -3] Temporary failure in name resolution>'))",
