@@ -211,16 +211,17 @@ function commitTyping() {
 // would, CONFIG.project.autosaveDelay after the last change. Its file not
 // while playing: a save copies the stems (and the media, if it's inside), so
 // it waits for a pause; meanwhile the last session keeps the changes (its
-// journal), and once it has, the • goes (renderTitle). Nor while a name is being typed, while the stems are
-// being separated (each new part would mean another save), or while any
-// save or the Save As dialog is going: it tries again a moment later.
+// journal), and once it has, the • goes (renderTitle). Nor while a name is
+// being typed, while the stems are being separated (each new part would mean
+// another save) or a project's are loading, or while any save or the Save As
+// dialog is going: it tries again a moment later.
 // Quietly: the • going away says it's saved. A failure is shown once,
 // not again for each change after it. Opening something else or closing
 // saves without asking; if that save fails, they ask after all, so a
 // project that can't be saved (a full disk, an unplugged stick) can still
 // be left.
 const autosaveOn = () => getPrefs("general")?.autosave === true;
-const STEMS_BUSY = new Set(["download", "decode", "separate", "rest"]);
+const STEMS_BUSY = new Set(["download", "decode", "separate", "rest", "load"]);
 let autosaveTimer = 0;
 let autosaveError = "";
 let failedState = null; // what a save by itself failed on: not tried again until it changes

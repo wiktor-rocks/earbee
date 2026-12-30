@@ -515,6 +515,118 @@ module.exports = async function (h) {
     JSON.stringify(state),
   );
 
+  // Saved while a project's stems load, after Cancel, and by itself: the
+  // project keeps them, byte for byte. Their loading is held back here
+  // (what the workers are sent) until window.releaseStemLoads().
+  const loadingFile = path.join(OUTPUT, "projects", "Loading.ebee");
+  fs.copyFileSync(projectFile, loadingFile);
+  await js(`(() => {
+    const post = Worker.prototype.postMessage;
+    let waiting = [];
+    window.holdStemLoads = true;
+    window.releaseStemLoads = () => { window.holdStemLoads = false; waiting.forEach((send) => send()); waiting = []; };
+    Worker.prototype.postMessage = function (data, transfer) {
+      if (window.holdStemLoads && data?.type === "load") waiting.push(() => post.call(this, data, transfer));
+      else post.call(this, data, transfer);
+    };
+  })()`);
+  // Each stem's bytes in a project file, by its header.
+  const stemBytesIn = (file) => {
+    const bytes = fs.readFileSync(file);
+    const payload = bytes.indexOf(0) + 1;
+    return Object.fromEntries(
+      Object.entries(headerOf(file)?.blobs ?? {}).map(([id, { offset, size }]) => [
+        id,
+        bytes.subarray(payload + offset, payload + offset + size).toString("base64"),
+      ]),
+    );
+  };
+  const original = stemBytesIn(projectFile);
+  const keptIn = (file) => {
+    const now = stemBytesIn(file);
+    return Object.keys(original).length === 6 && Object.keys(original).every((id) => now[id] === original[id]);
+  };
+  // Until the file has been written again (it's replaced: another inode).
+  const written = async (file, before, ms = 8000) => {
+    for (let waited = 0; waited < ms && fs.statSync(file).ino === before; waited += 100) await sleep(100);
+    await sleep(300);
+    return fs.statSync(file).ino !== before;
+  };
+  await openFile(path.join(FIXTURES, "bars.wav"));
+  await setFiles(loadingFile);
+  await waitFor((s) => /Loading the stems/.test(s.busy ?? ""), 10_000);
+  let inode = fs.statSync(loadingFile).ino;
+  key("S", ["control"]);
+  let wrote = await written(loadingFile, inode);
+  state = await section();
+  check(
+    "stems: a project saved while its stems load keeps them",
+    wrote && /Loading the stems/.test(state.busy ?? "") && keptIn(loadingFile),
+    JSON.stringify({ wrote, busy: state.busy, blobs: headerOf(loadingFile)?.blobs }),
+  );
+  await js(`window.releaseStemLoads()`);
+  state = await waitFor((s) => s.ready, 30_000);
+  check(
+    "stems: …and they load all the same, with nothing unsaved",
+    state.ready && !(await title()).endsWith(" •"),
+    JSON.stringify({ state, title: await title() }),
+  );
+
+  await js(`window.holdStemLoads = true`);
+  await openFile(path.join(FIXTURES, "bars.wav"));
+  await setFiles(loadingFile);
+  await waitFor((s) => /Loading the stems/.test(s.busy ?? ""), 10_000);
+  await press(".stems-busy button");
+  await sleep(200);
+  state = await section();
+  const note = () => js(`document.querySelector("#stemsSection .stems-held").textContent`);
+  check(
+    "stems: Cancel while they load: they stay in the project, it says so, and that isn't an unsaved change",
+    state.held && state.action === null && /Saving keeps them/.test(await note()) && !(await title()).endsWith(" •"),
+    JSON.stringify({ state, note: await note(), title: await title() }),
+  );
+  await shot("stems-held.png");
+  await js(`earbee.prefs.set("layout", "panelSide", "bottom")`);
+  await sleep(400);
+  check("stems: …Load the stems is in the panel as a bar too", await reachable(".stems-load"));
+  await shot("stems-bar-held.png");
+  await js(`earbee.prefs.set("layout", "panelSide", "right")`);
+  await sleep(300);
+  inode = fs.statSync(loadingFile).ino;
+  key("S", ["control"]);
+  wrote = await written(loadingFile, inode);
+  check("stems: …a save then keeps them", wrote && keptIn(loadingFile), JSON.stringify({ wrote }));
+  await js(`window.releaseStemLoads()`);
+  await press(".stems-load");
+  state = await waitFor((s) => s.ready, 30_000);
+  check(
+    "stems: …and Load the stems brings them back, with the mix",
+    state.ready && !state.held && JSON.stringify(state.rows) === JSON.stringify(mixed),
+    JSON.stringify(state),
+  );
+
+  // Saving by itself: it waits for them.
+  const setAutosave = (on) =>
+    js(`import("./src/ui/prefs.js").then(({ setPref }) => setPref("general", "autosave", ${on}))`);
+  await js(`window.holdStemLoads = true`);
+  await openFile(path.join(FIXTURES, "bars.wav"));
+  await setAutosave(true);
+  await setFiles(loadingFile);
+  await waitFor((s) => /Loading the stems/.test(s.busy ?? ""), 10_000);
+  inode = fs.statSync(loadingFile).ino;
+  key("M");
+  await sleep(3000); // longer than CONFIG.project.autosaveDelay
+  const tooEarly = fs.statSync(loadingFile).ino !== inode;
+  await js(`window.releaseStemLoads()`);
+  await waitFor((s) => s.ready, 30_000);
+  wrote = await written(loadingFile, inode);
+  await setAutosave(false);
+  check(
+    "stems: a project that saves itself waits until they've loaded, and keeps them",
+    !tooEarly && wrote && keptIn(loadingFile) && headerOf(loadingFile)?.sections?.marks?.marks?.length > 0,
+    JSON.stringify({ tooEarly, wrote }),
+  );
+
   // Without memory enough to separate: it says so, and nothing starts.
   await openFile(path.join(FIXTURES, "bars.wav"));
   await clearMessage();

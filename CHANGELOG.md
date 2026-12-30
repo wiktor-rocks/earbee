@@ -43,6 +43,29 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: A project never loses its stems
+
+- **What:**
+  1. **Saving a project while its stems load keeps them.** It wrote the project without them, and nothing said so. With "Save projects automatically" on, it could happen by itself; that now waits until they've loaded.
+  2. **After Cancel, or a load that failed, they stay in the project too.** The Stems section says so, and has a new button, "Load the stems". It's also there when they didn't fit in memory.
+  3. **Stems that can't be read from the project stop a save,** instead of being left out. The section then offers "Try again" and "Leave them out".
+  4. **A separation that fails before anything is done leaves no stems.** It left empty ones, and then every save failed, marks included.
+  5. **Stems that can't be saved any more don't stop a save.** If a worker crashes with the page's only copy of them, they play on, the project is saved with the ones it had before, and the section says to separate them again.
+  6. "Separate the rest" of a song that can't be read any more, and a stem process that ends badly just after its work, no longer lose that copy.
+  7. **The stems stay in step after a gap in a file's sound.** They played late by the gap.
+  8. While the song is being read, moving the loop counts, and Stop stops at once.
+  9. One save while separating makes one round of copies for saving, not one after another until the end.
+  10. "Separate the whole song" after the loop alone no longer holds up the picture (measured in Node for a 4-minute song: 270 ms before, 50 ms now).
+- **Why:** 1 to 4 are from the code review of 2026-12-30, 5 to 10 from leads it left open. The first loses hours of separating. All of it is in 0.4.1.
+- **How:**
+  - `held`, which kept only the stems that didn't fit in memory or didn't match the file, now keeps a project's stems from when they start loading until they play, with the reason they don't. A save takes them from there. It first waits until their bytes are read, because it replaces the file they're read from; a Cancel doesn't stop that reading.
+  - The last session keeps stems that aren't read yet as they were, as it does while they load.
+  - An earlier run's stems come back with a separation's error. `copiesLost` tells when they can't: then a save goes on, and separating starts afresh.
+  - Only the separation's own worker hears that the stem process stopped; the workers that encode the copies did too, and gave up.
+  - The stems' worker filled gaps in the timestamps with silence, but the player closes them up. It now does the same.
+- **Where:** `src/features/stems/index.js` (`Held`, `loadStems`, `readHeld`, `playHeld`, `leaveOut`, `copiesLost`, `whenPrepared`, `separate`, `prepare`, `widen`), `src/features/stems/worker.js` (`sendTrack`, `separateTrack`), `src/features/project/index.js` (`STEMS_BUSY`), `src/features/project/last-session.js` (`stemsSectionNow`); new tests `tests/unit/stems-page.test.mjs` and `tests/unit/stems-worker.test.mjs`, and `tests/e2e/21-stems.cjs`.
+- **Verified by:** the new unit tests failed on the old code first, except two that check what already worked. `npm run check`, 722 unit, topics 03, 16, 21, 23 and 24 (252 e2e), 48 smoke. In the app: a project saved while its stems load, after Cancel, and by itself keeps the same six stems, byte for byte; the note and the button looked at in the side panel and in the bar. Not checked: a real crash of a worker or of the stem process (stand-ins only), the picture while a real song is widened, Windows, a Mac.
+
 ## 2026-12-30: Fixes from a code review: keys in Settings › Shortcuts, a held Ctrl key, the marks' place, silent joins, download names
 
 - **What:** seven bugs a code review of `dev` found, none of them released:

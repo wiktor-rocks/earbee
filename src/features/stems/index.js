@@ -38,9 +38,10 @@
  * Opening another file stops it: the worker ends, and the main process
  * stops the stem process.
  *
- * A project's stems are brought back the same way, if they fit in memory;
- * if not, they're kept as they are in the project (`held`), unplayed, so
- * saving it again keeps them.
+ * A project's stems are brought back the same way, if they fit in memory.
+ * Until they play, they're kept as they are in the project (`held`), so
+ * saving it keeps them, whatever happens: while they load, if the load is
+ * cancelled or fails, or if they don't fit ("Load the stems" tries again).
  *
  * The section is then a mixer (dock.js): each stem's volume, solo and
  * mute, turned into gains (mix.js) for the player. With every stem at full
@@ -147,9 +148,19 @@ let mix = defaultMix(CONFIG.stems.list);
 /** @type {{ cancelled: boolean, stops: Set<() => void>, worker?: Worker, onlyPart?: boolean } | null} */
 let job = null;
 
-// A project's stems that didn't fit in memory, or don't match the file: as the project has them
-// (their Opus bytes), unplayed, for saving it again.
-/** @type {(Omit<Stems, "levels"> & { audio: Record<string, Uint8Array>, mix: typeof mix, mismatched: boolean }) | null} */
+/**
+ * A project's stems from when they start loading until they play, as the
+ * project has them, for saving it meanwhile: their Opus bytes (`audio`;
+ * null until they're read from the project, at `urls`), and why they don't
+ * play: they're loading, that was cancelled or failed, there isn't memory
+ * enough, they don't match the file, or their bytes can't be read.
+ * @typedef {Omit<Stems, "levels"> & {
+ *   urls: Record<string, string>, audio: Record<string, Uint8Array> | null, mix: Record<string, any>,
+ *   reading: Promise<void> | null,
+ *   why: "loading" | "cancelled" | "failed" | "memory" | "mismatch" | "unread",
+ * }} Held
+ */
+/** @type {Held | null} */
 let held = null;
 // A project's stems match the open file if their rate is its rate, and
 // their length its length, within this (seconds; decoders differ a little).
@@ -210,8 +221,8 @@ const buffersOf = (/** @type {Samples} */ stems) =>
  * Runs a worker (worker.js) on `message` until it's done; its progress
  * shows meanwhile (`onProgress`, else show()), and its other messages go
  * to `onMessage` as they come. Rejects with `null` when the job is
- * cancelled. If the stem process stops early, `onStopped` hears it (else
- * the worker fails).
+ * cancelled. `onStopped` (a separation's) hears if the stem process stops
+ * early; the other workers have nothing to do with it.
  * @param {{ current: { stops: Set<() => void> }, stillCurrent: () => boolean }} running
  * @param {{
  *   message: Promise<[object, Transferable[]]>,
@@ -233,17 +244,13 @@ async function runWorker(
   return new Promise((resolve, reject) => {
     stop = () => reject(null);
     current.stops.add(stop);
-    if (bridge) {
-      stopStopped = bridge.onStopped((stopped) => {
-        const error = new AppError(stopped.error);
-        if (onStopped) onStopped(error);
-        else reject(error);
-      });
+    if (bridge && onStopped) {
+      stopStopped = bridge.onStopped((stopped) => onStopped(new AppError(stopped.error)));
     }
     worker.addEventListener("message", ({ data }) => {
       if (data.type === "progress") stillCurrent() && onProgress(data.stage, data.fraction, data);
       else if (data.type === "done") resolve(data);
-      // (An encode's error brings its stems back: the page's copy.)
+      // (An encode's error brings its stems back, a separation's the earlier ones: the page's copy.)
       else if (data.type === "error")
         reject(Object.assign(failure(data.message), data.stems ? { stems: data.stems } : {}));
       else Promise.resolve(onMessage?.(data)).catch(reject);
@@ -315,13 +322,14 @@ function markNew() {
 }
 
 // The job failed: the stems that already play stay; before that, back to
-// the button.
+// the button (a project's stems stay held, with their mix).
 function failJob(error, what) {
   job = null;
   endSnapshot();
   pending = null;
+  if (held?.why === "loading") held.why = "failed";
   if (!found) {
-    mix = defaultMix(CONFIG.stems.list);
+    if (!held) mix = defaultMix(CONFIG.stems.list);
     player.engine.dropStems();
   }
   drawCovered();
@@ -331,6 +339,11 @@ function failJob(error, what) {
 
 // Whether the stems hold only a window of the track (the loop alone's).
 const windowed = (/** @type {Stems | null} */ stems) => Boolean(stems) && stems.span < stems.length;
+
+// Whether the page's copy of the stems is gone for good (a worker that had
+// it crashed): they still play, but can't be added to, nor saved beyond
+// what `audio` holds. Separating again starts afresh.
+const copiesLost = () => Boolean(found) && !copies && !job && !preparation;
 
 // Forgets the stems found (for the loop alone's next part): the player
 // drops them, their copies go; the mix stays.
@@ -349,26 +362,22 @@ function dropFound() {
 
 // The page's copy of a window's stems, and the player's, widened to the
 // whole track (the window in its place), so the whole song can carry on
-// from them.
+// from them. (Each made from the window: only that is copied, and a new
+// array's silence costs nothing until it's written.)
 async function widen() {
   const stems = /** @type {Stems} */ (found);
-  const full = /** @type {Samples} */ (
-    Object.fromEntries(
-      Object.entries(/** @type {Samples} */ (copies)).map(([id, channels]) => [
-        id,
-        channels.map((channel) => {
-          const whole = new Int16Array(stems.length);
-          whole.set(channel, stems.start);
-          return whole;
-        }),
-      ]),
-    )
-  );
+  const window = /** @type {Samples} */ (copies);
+  const whole = (/** @type {string} */ id) =>
+    window[id].map((channel) => {
+      const samples = new Int16Array(stems.length);
+      samples.set(channel, stems.start);
+      return samples;
+    });
   await player.engine.loadStems(
-    stems.ids.map((id) => ({ scale: SCALE, channels: full[id].map((channel) => channel.slice()) })),
+    stems.ids.map((id) => ({ scale: SCALE, channels: whole(id) })),
     stems.covered,
   );
-  copies = full;
+  copies = Object.fromEntries(stems.ids.map((id) => [id, whole(id)]));
   stems.start = 0;
   stems.span = stems.length;
   applyMix();
@@ -380,15 +389,17 @@ async function widen() {
  * @param {{ onlyLoop?: boolean }} [options]
  */
 async function separate({ onlyLoop = false } = {}) {
-  if (!bridge || !separable || !media || job) return;
+  if (!bridge || !separable || !media || job || held) return;
+  const lost = copiesLost();
   const running = startJob();
   const { current, stillCurrent } = running;
   const part = onlyLoop ? firstPart() : null;
   current.onlyPart = Boolean(part);
   // The loop alone over the loop alone's stems replaces them (below); the
-  // whole song over them widens them first.
-  const replacing = Boolean(part) && windowed(found);
-  const widening = !part && windowed(found);
+  // whole song over them widens them first. Stems whose copy is lost can't
+  // be carried on from: they're replaced too.
+  const replacing = lost || (Boolean(part) && windowed(found));
+  const widening = !part && !lost && windowed(found);
   // "Separate the rest", or the loop alone over the whole song's: an earlier run's stems play already.
   const carryOn = Boolean(found) && !replacing;
   /** @type {AppError | null} */
@@ -511,11 +522,11 @@ async function separate({ onlyLoop = false } = {}) {
     if (!stillCurrent()) return;
     // Ended (all done, Stop, or the process failed): the stems so far are the page's again.
     endSnapshot();
+    // (Nothing done at all: there are no stems, so nothing to play or save.)
+    if (!found && coveredLength(result.covered) > 0) found = pending;
+    if (!found) throw stoppedEarly ?? new AppError(result.error ?? "nothing was separated");
     copies = result.stems;
-    found ??= pending;
     pending = null;
-    if (!found || coveredLength(result.covered) === 0)
-      throw stoppedEarly ?? new AppError(result.error ?? "nothing was separated");
     found.covered = result.covered;
     if (coversAll(result.covered, found.length)) found.levels = result.levels;
     job = null;
@@ -530,6 +541,7 @@ async function separate({ onlyLoop = false } = {}) {
   } catch (error) {
     if (job !== current) return; // cancelled or replaced: nothing to report
     for (const stop of current.stops) stop(); // any other workers too
+    if (carryOn && error?.stems) copies = error.stems; // the earlier stems came back with it
     failJob(error, "The stems couldn't be separated");
   }
 }
@@ -629,7 +641,8 @@ const stale = () =>
 
 // Makes the stems' Opus copies for the project, by a few workers at once,
 // while they play: from the page's copy, or while separating, from a copy
-// of the stems so far. Again if they changed meanwhile.
+// of the stems so far. Again if they changed meanwhile (while separating,
+// only for a save that waits for newer ones: they change all the time).
 function prepare() {
   if (preparation || !stale()) return preparation ?? Promise.resolve();
   const current = { cancelled: false, stops: new Set() };
@@ -637,6 +650,7 @@ function prepare() {
   const forSong = media;
   const running = { current, stillCurrent: () => !current.cancelled && media === forSong };
   preparation = (async () => {
+    await null; // `preparation` is set first: until then the copies would look lost (copiesLost)
     while (running.stillCurrent() && stale()) {
       const target = revision;
       const separating = Boolean(job?.worker);
@@ -665,6 +679,7 @@ function prepare() {
         audioWindow = holds;
         preparedRevision = target;
         roundsMade.forEach((made) => made());
+        if (job?.worker && !roundsMade.size) return;
       } catch (error) {
         // The page's copy back, if every stem came back with the error.
         if (!separating && error?.stems && Object.keys(source.stems).every((id) => error.stems[id])) {
@@ -685,33 +700,67 @@ function prepare() {
 }
 
 /**
- * A project's stems, back in the player and the mixer (project.js): their
- * Opus bytes fetched from the project (`urls`), decoded by a few workers
- * at once, each a share of the stems; the player gets them all together.
+ * A project's stems, back in the player and the mixer (project.js): held
+ * from now on, for saving, until they play.
  * `covered`: the parts separated, if not all of it; `start` and `span`,
- * the samples they hold (the loop alone's window), if not all of them. If
- * they wouldn't fit in memory, or don't match the open file (the project's
- * media relinked to another: another rate or length), only their bytes are
- * kept (`held`), and it says so.
+ * the samples they hold (the loop alone's window), if not all of them;
+ * `urls`: each one's Opus bytes, in the project.
  * @param {{
  *   sampleRate: number, length: number, start?: number, span?: number,
  *   urls: Record<string, string>, mix: Record<string, any>, covered: import("./spans.js").Spans,
  * }} saved
  */
-export async function loadStems({
-  sampleRate,
-  length,
-  start = 0,
-  span = length - start,
-  urls,
-  mix: savedMix,
-  covered,
-}) {
+export async function loadStems({ length, start = 0, span = length - start, ...saved }) {
   cancel();
+  held = { ...saved, length, start, span, ids: IDS, audio: null, reading: null, why: "loading" };
+  mix = saved.mix;
+  await playHeld();
+}
+
+// Reads the held stems' bytes from the project, once: whether they're to
+// be played or only saved again, so a Cancel doesn't stop it. Rejects if
+// they can't be read (the next call tries again).
+/** @param {Held} stems */
+function readHeld(stems) {
+  if (stems.audio) return Promise.resolve();
+  stems.reading ??= Promise.all(
+    Object.entries(stems.urls).map(async ([id, url]) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`the ${id} stem can't be read (${response.status})`);
+      return /** @type {[string, Uint8Array]} */ ([id, new Uint8Array(await response.arrayBuffer())]);
+    }),
+  )
+    .then(
+      (read) => {
+        stems.audio = Object.fromEntries(read);
+        if (stems.why === "unread") stems.why = "cancelled"; // read after all: only not loaded
+      },
+      (error) => {
+        stems.why = "unread";
+        throw error;
+      },
+    )
+    .finally(() => {
+      stems.reading = null;
+      render();
+    });
+  return stems.reading;
+}
+
+/**
+ * Plays the held stems: decoded by a few workers at once, each a share of
+ * them; the player gets them all together. If they wouldn't fit in memory,
+ * or don't match the open file (the project's media relinked to another:
+ * another rate or length), they stay held, and it says so.
+ */
+async function playHeld() {
+  const stems = held;
+  if (!stems || job) return;
+  const { sampleRate, length, start, span, covered } = stems;
   const running = startJob();
   const { current, stillCurrent } = running;
-  mix = savedMix;
   try {
+    stems.why = "loading";
     show("load", 0);
     const mismatched =
       track && (track.sampleRate !== sampleRate || Math.abs(length / sampleRate - track.duration) > MATCH_SECONDS);
@@ -719,34 +768,17 @@ export async function loadStems({
       ? "they don't match this file."
       : await shortOfMemory(loadingBytes({ seconds: span / sampleRate, sampleRate }));
     if (!stillCurrent()) return;
-    const fetched = await Promise.all(
-      Object.entries(urls).map(async ([id, url]) => {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`the ${id} stem can't be read (${response.status})`);
-        return /** @type {[string, Uint8Array]} */ ([id, new Uint8Array(await response.arrayBuffer())]);
-      }),
-    );
+    await readHeld(stems);
     if (!stillCurrent()) return;
     if (short) {
       job = null;
-      const audio = Object.fromEntries(fetched);
-      held = {
-        sampleRate,
-        length,
-        start,
-        span,
-        ids: IDS,
-        covered,
-        audio,
-        mix: savedMix,
-        mismatched: Boolean(mismatched),
-      };
+      stems.why = mismatched ? "mismatch" : "memory";
       show("idle", 0);
       reportError(new AppError(`The project's stems weren't brought back: ${short}`));
       return;
     }
     const decoded = { sampleRate, length, start, span, stems: {} };
-    const results = await inWorkers(running, fetched, {
+    const results = await inWorkers(running, Object.entries(/** @type {{}} */ (stems.audio)), {
       message: (share) => [{ type: "load", audio: share, sampleRate, length: span }, []],
       failure: (message) => new AppError(`The project's stems couldn't be brought back: ${message}`),
       onProgress: show,
@@ -756,16 +788,25 @@ export async function loadStems({
     if (!(await takeStems(decoded, covered, stillCurrent))) return;
     job = null;
     copies = Object.assign({}, ...results.map((result) => result.stems));
-    audio = Object.assign({}, ...results.map((result) => result.audio));
+    audio = stems.audio;
     audioCovered = covered;
     audioWindow = { start, span };
     preparedRevision = revision;
+    held = null; // they play: what's found is saved from now on
     render();
   } catch (error) {
     if (job !== current) return;
     for (const stop of current.stops) stop(); // the other workers too
     failJob(error, "The project's stems couldn't be brought back");
   }
+}
+
+// The held stems' bytes can't be read: saves go on without them, the
+// user's choice.
+function leaveOut() {
+  held = null;
+  mix = defaultMix(CONFIG.stems.list);
+  render();
 }
 
 // Ends the job at once: its workers stop, and so does the stem process. A
@@ -776,6 +817,7 @@ function cancel() {
   if (!stopping) return;
   job = null;
   stopping.cancelled = true;
+  if (held?.why === "loading") held.why = "cancelled";
   for (const stop of stopping.stops) stop(); // each worker ends with its wait
   bridge?.cancel();
   endSnapshot();
@@ -835,6 +877,17 @@ function show(nextStage, nextFraction) {
   render();
 }
 
+// Why a project's stems don't play (Held).
+const HELD_NOTES = {
+  loading: "",
+  cancelled: "This project's stems weren't loaded. Saving keeps them.",
+  failed: "This project's stems couldn't be loaded. Saving keeps them.",
+  memory: "This project's stems weren't loaded: not enough memory. Saving keeps them.",
+  mismatch: "This project's stems weren't loaded: they don't match this file. Saving keeps them.",
+  unread: "This project's stems can't be read, so it can't be saved with them.",
+};
+const LOST_NOTE = "These stems can't be saved. Separate them again to keep them.";
+
 function render() {
   if (!ui) return;
   ui.section.hidden = !media;
@@ -847,11 +900,16 @@ function render() {
   const loopDone =
     Boolean(found && loop) &&
     covers(found.covered, Math.ceil(loop.start * found.sampleRate), Math.floor(loop.end * found.sampleRate));
-  ui.loopAction.hidden = !separable || busy || all || loopDone || Boolean(held);
-  ui.action.hidden = !separable || busy || all || Boolean(held);
+  // (Stems that can't be saved any more: separating them again is offered too.)
+  const lost = copiesLost();
+  ui.loopAction.hidden = !separable || busy || ((all || loopDone) && !lost) || Boolean(held);
+  ui.action.hidden = !separable || busy || (all && !lost) || Boolean(held);
   ui.unsupported.hidden = separable || Boolean(found) || busy;
-  ui.held.hidden = !held || busy;
-  ui.held.textContent = `This project's stems weren't loaded: ${held?.mismatched ? "they don't match this file" : "not enough memory"}. Saving keeps them.`;
+  ui.held.hidden = !(held || lost) || busy;
+  ui.held.textContent = held ? HELD_NOTES[held.why] : LOST_NOTE;
+  ui.load.hidden = !held || busy || held.why === "mismatch";
+  ui.load.textContent = held?.why === "unread" ? "Try again" : "Load the stems";
+  ui.leave.hidden = held?.why !== "unread" || busy;
   ui.busy.hidden = !busy;
   ui.stop.textContent = stops() ? "Stop" : "Cancel";
   ui.stop.title = stops() ? "Stop separating; what's done stays" : "";
@@ -860,7 +918,7 @@ function render() {
   if (found) ui.mixerRows.render(mix);
   // Short: what the model is and its licence are on EarBee/models and in
   // THIRD_PARTY_NOTICES.md; the first time's download size, in the tooltip.
-  const rest = partly && !windowed(found);
+  const rest = partly && !windowed(found) && !lost;
   const download = modelReady ? "" : ` The first time, the stem model is downloaded (${megabytes(modelBytes)}).`;
   ui.action.textContent = rest ? "Separate the rest" : "Separate the whole song";
   ui.action.title =
@@ -896,6 +954,13 @@ function build(section) {
   const busy = element("div", { className: "stems-busy" }, status, stop);
   const preparing = element("p", { className: "stems-note stems-preparing" });
   const heldNote = element("p", { className: "stems-note stems-held" });
+  const load = element("button", { type: "button", className: "small stems-load" });
+  const leave = element("button", {
+    type: "button",
+    className: "small stems-leave",
+    textContent: "Leave them out",
+    title: "Save the project without its stems from now on",
+  });
   const unsupported = element("p", {
     className: "stems-note stems-unsupported",
     textContent: "Separating stems isn't available on this computer.",
@@ -924,11 +989,24 @@ function build(section) {
   section.append(
     element("div", { className: "stems-head" }, element("h3", { textContent: "Stems" }), reset),
     mixer,
-    element("div", { className: "stems-side" }, loopAction, action, busy, preparing, heldNote, unsupported),
+    element(
+      "div",
+      { className: "stems-side" },
+      loopAction,
+      action,
+      busy,
+      preparing,
+      heldNote,
+      load,
+      leave,
+      unsupported,
+    ),
   );
   onClick(loopAction, () => separate({ onlyLoop: true }));
   onClick(action, () => separate());
   onClick(stop, stopSeparating);
+  onClick(load, playHeld);
+  onClick(leave, leaveOut);
   onClick(reset, resetMix);
   return {
     section,
@@ -941,6 +1019,8 @@ function build(section) {
     mixerRows,
     preparing,
     held: heldNote,
+    load,
+    leave,
     unsupported,
     reset,
   };
@@ -1017,23 +1097,36 @@ export const stemsFound = () => found;
  */
 export const stemsStage = () => stage;
 
+/** Whether a project's (or the last session's) stems are there, but not read yet: nothing of them to save now. */
+export const stemsUnread = () => Boolean(held) && !held.audio;
+
 /**
  * What a project saves (project.js): the stems' Opus bytes and the spans
  * they cover, the mix, and `revision`, which changes whenever the stems
- * do; or a project's stems that didn't fit in memory, as they came. Null
+ * do; or a project's stems that don't play (yet), as they came. Null
  * without stems.
  */
 export const stemsToSave = () =>
   (found && audio && { ...found, ...audioWindow, covered: audioCovered, audio, mix, revision }) ||
-  (held && { ...held, revision });
+  (held?.audio && { ...held, audio: held.audio, revision });
 
 /**
  * Resolves once the stems' copies for saving are made (at once if there's
  * nothing to wait for), so a save started meanwhile keeps the stems; while
- * separating, the stems so far. Rejects if they couldn't be made: the save
- * stops (features/project/index.js says why).
+ * separating, the stems so far. A project's stems that don't play (yet):
+ * once their bytes are read, before the save replaces the file they're in.
+ * Rejects if they couldn't be made or read: the save stops
+ * (features/project/index.js says why).
  */
 export async function whenPrepared() {
+  if (held) {
+    return readHeld(held).catch(() => {
+      throw new AppError(
+        "The project's stems can't be read, so it wasn't saved: that would leave them out. " +
+          "In Stems, try again, or leave them out.",
+      );
+    });
+  }
   if (!found) return;
   // Copies as new as the stems are now: while separating, more come all
   // the time, and the save doesn't wait for those.
@@ -1051,10 +1144,12 @@ export async function whenPrepared() {
   });
   // Stems that play but whose copies couldn't be made: the save stops, so
   // it never leaves them out (or keeps older ones) without saying so.
-  if (found && (!audio || !caughtUp())) {
+  // Unless trying again can't help: then what was prepared before is saved,
+  // and the section says the rest can't be (LOST_NOTE).
+  if (found && (!audio || !caughtUp()) && !copiesLost()) {
     throw new AppError("The stems couldn't be prepared for saving, so the project wasn't saved. Try again.");
   }
 }
-// While a project's stems load, their mix already counts: the project was
-// saved with it.
-export const stemsRevision = () => ({ revision, mix: found || held || stage === "load" ? mix : null });
+// A project's stems that don't play (yet): their mix counts all the same,
+// as the project was saved with it.
+export const stemsRevision = () => ({ revision, mix: found || held ? mix : null });

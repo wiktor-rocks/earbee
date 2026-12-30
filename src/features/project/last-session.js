@@ -37,7 +37,7 @@ import { formatWhen } from "../../core/format.js";
 import { dom, element, onClick } from "../../ui/dom.js";
 import { beatEvents } from "../beats.js";
 import { tuningEvents } from "../tuning.js"; // Tuning (src/features/tuning.js)
-import { stemsRevision, stemsStage, stemsToSave, whenPrepared } from "../stems/index.js";
+import { stemsRevision, stemsStage, stemsToSave, stemsUnread, whenPrepared } from "../stems/index.js";
 import { coveredLength } from "../stems/spans.js";
 import { SECTIONS } from "./sections.js";
 
@@ -80,8 +80,8 @@ let current = () => /** @type {OpenNow} */ ({ mediaUrl: null, unsaved: false, st
 /** @typedef {{ revision: number, covered: number | null }} StemsMark */
 /** @type {(StemsMark & { from: StemsFrom, section?: Record<string, any> | null }) | null} */
 let named = null;
-// The stems section as last kept, for while stems are loading (they have
-// nothing to save until they've loaded, but they're still the session's).
+// The stems section as last kept, for while stems are loading, or can't be
+// read (they have nothing to save then, but they're still the session's).
 /** @type {Record<string, any> | null} */
 let keptStems = null;
 let lastWritten = "";
@@ -128,7 +128,7 @@ function namesStemsNow() {
 function stemsSectionNow() {
   const section = SECTIONS.find((each) => each.id === "stems");
   if (!section) return null;
-  if (stemsStage() === "load" && keptStems) return { section: keptStems, complete: true };
+  if ((stemsStage() === "load" || stemsUnread()) && keptStems) return { section: keptStems, complete: true };
   const data = { ...section.capture(), version: section.version };
   if (!data.stems) return { section: data, complete: true };
   if (named && namesStemsNow())

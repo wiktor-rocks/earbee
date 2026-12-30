@@ -32,10 +32,11 @@
 //   ←      { type: "begin", sampleRate, length, start, span }
 //          the stems' rate, the track's length, and the samples the stems hold
 //   ←      { type: "piece", from, stems, covered } stems from sample `from` (transferred)
-//   page → { type: "want", from, to }               seconds: the loop moved
+//   page → { type: "want", from, to }               seconds: the loop moved (also while the song is read)
 //   page → { type: "snapshot" }
 //   ←      { type: "snapshot", stems, covered }     copies of the stems so far
-//   page → { type: "stop" }                         no more: ends with what's done
+//   page → { type: "stop" }                         no more: ends with what's done (while
+//          the song is read: at once, with the earlier run's stems, or { })
 //   ←      { type: "done", stems, start, covered, levels, error } the stems (transferred);
 //          error: why the process stopped early, if it did
 //   page → { type: "encode", stems, sampleRate }    some stems (transferred)
@@ -46,7 +47,7 @@
 //   ←      { type: "stems", sampleRate, length, stems: { [id]: { scale, channels, level } } }
 //          to play: each channel an Int16Array (× scale: the samples), level its loudness
 //   ←      { type: "done", audio, stems }  each stem's Opus bytes, for the project, and its samples
-//   ←      { type: "error", message }
+//   ←      { type: "error", message, stems? }   stems: a separation's earlier ones, back
 import { AudioSampleSink } from "../../../node_modules/mediabunny/dist/bundles/mediabunny.mjs";
 import { CONFIG } from "../../config.js";
 import { createResampler, resampleRatio } from "../../core/resample.js";
@@ -72,8 +73,11 @@ function progressReporter(stage) {
 }
 
 // Sends the track, at RATE in stereo, to `port` in chunks; resolves to its
-// length in samples (at RATE) and its own sample rate. A mono track goes to both sides; a track with more
-// channels sends its first two.
+// length in samples (at RATE) and its own sample rate, or null if Stop came
+// meanwhile. A mono track goes to both sides; a track with more channels
+// sends its first two. Its samples one after another, whatever their
+// timestamps say: a gap in them is closed up, as in what the player plays
+// (audio/decode-worker.js), so the stems line up with it.
 async function sendTrack(media, port) {
   const { track, first, duration, sampleRate } = await openTrack(media);
   const resamplers = [createResampler(sampleRate, RATE), createResampler(sampleRate, RATE)];
@@ -113,15 +117,8 @@ async function sendTrack(media, port) {
   let at = 0; // the input samples so far
   for await (const sample of new AudioSampleSink(track).samples(first)) {
     try {
+      if (stopSoon) return null; // (also stops the decoder)
       const frames = sample.numberOfFrames;
-      // A first sample that starts late: silence before it, so the stems
-      // line up with the player's samples.
-      const position = Math.round((sample.timestamp - first) * sampleRate);
-      if (position > at) {
-        const silence = new Float32Array(position - at);
-        resamplers.forEach((resampler) => resampler.push(silence));
-        at = position;
-      }
       if (plane.length < frames) plane = new Float32Array(frames);
       for (const channel of [0, 1]) {
         const planeIndex = Math.min(channel, sample.numberOfChannels - 1);
@@ -166,7 +163,11 @@ const write = (channel, at, samples) => writeInt16(channel, at, samples, SCALE);
 // What this worker is separating: its copy of the stems, what's covered,
 // and the process's port.
 let separating = null;
-let stopSoon = false; // Stop came while the song was still being read
+// What came while the song was still being read: Stop, and where the loop
+// moved (seconds).
+let stopSoon = false;
+/** @type {{ from: number, to: number } | null} */
+let wantSoon = null;
 
 // Hands the stems over and ends: at the end, on Stop, or when the process
 // failed (`error`, its message: what was done until then still plays).
@@ -189,7 +190,13 @@ function finish(error = null) {
 async function separateTrack({ media, port, want, part = null, covered = [], stems: previous }) {
   // The process keeps only the song around a part: it hears of it first.
   if (part) port.postMessage({ type: "part", from: Math.round(part.from * RATE), to: Math.round(part.to * RATE) });
-  const { length, sampleRate: rate } = await sendTrack(media, port);
+  const sent = await sendTrack(media, port);
+  if (!sent) {
+    // Stopped before anything was separated: only what there was.
+    separating = { port, stems: previous ?? {}, start: 0, covered };
+    return finish();
+  }
+  const { length, sampleRate: rate } = sent;
   const { up, down } = resampleRatio(RATE, rate, CONFIG.stems.resampleZeroCrossings);
   const trackLength = Math.ceil((length * up) / down);
   // The track's samples → the process's (at RATE), and back.
@@ -208,8 +215,7 @@ async function separateTrack({ media, port, want, part = null, covered = [], ste
 
   const progress = progressReporter("separate");
   let wanted = false;
-  port.onmessage = ({ data }) => {
-    if (!separating) return;
+  const take = (data) => {
     if (data.type === "progress") {
       const fraction = data.total ? data.done / data.total : 0;
       // The part wanted being done is news at once; the rest, at most every PROGRESS_MS.
@@ -236,10 +242,18 @@ async function separateTrack({ media, port, want, part = null, covered = [], ste
     } else if (data.type === "done") finish();
     else if (data.type === "error") finish(data.message);
   };
+  port.onmessage = ({ data }) => {
+    if (!separating) return;
+    try {
+      take(data);
+    } catch (error) {
+      finish(String(error?.message ?? error)); // what was done until then is still good
+    }
+  };
   port.postMessage({
     type: "separate",
     length,
-    want: toRate(want.from, want.to),
+    want: toRate((wantSoon ?? want).from, (wantSoon ?? want).to),
     covered: scaleSpans(covered, down / up),
   });
 }
@@ -299,12 +313,18 @@ scope.addEventListener("message", async ({ data }) => {
     try {
       await separateTrack(data);
     } catch (error) {
+      // An earlier run's stems go back too: they're the page's only copy.
       separating = null;
       data.port.close();
-      fail(error);
+      const stems = data.stems ?? null;
+      scope.postMessage(
+        { type: "error", message: String(error?.message ?? error), ...(stems ? { stems } : {}) },
+        stems ? buffersOf(stems) : [],
+      );
     }
   } else if (data?.type === "want") {
     if (separating) separating.port.postMessage({ type: "want", ...separating.toRate(data.from, data.to) });
+    else wantSoon = { from: data.from, to: data.to };
   } else if (data?.type === "snapshot") {
     if (separating) scope.postMessage({ type: "snapshot", stems: separating.stems, covered: separating.covered });
   } else if (data?.type === "stop") {
