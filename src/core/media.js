@@ -128,6 +128,10 @@ export function workerCount(duration, cores, { minDuration, maxWorkers }) {
   return Math.max(1, Math.min((cores || 1) - 1, maxWorkers));
 }
 
+/** Whether the first `length` frames are silent, on every channel. @param {Float32Array[]} channels @param {number} length @param {number} tolerance */
+const isSilent = (channels, length, tolerance) =>
+  channels.every((samples) => samples.subarray(0, length).every((x) => Math.abs(x) <= tolerance));
+
 /**
  * Where, in the part before, the part after starts: the index in `before`
  * whose samples equal `after`'s first `window` samples, searched from
@@ -148,8 +152,7 @@ export function workerCount(duration, cores, { minDuration, maxWorkers }) {
  */
 export function findJoin(before, after, expected, { maxLag, window, tolerance }) {
   const length = Math.min(window, after[0].length);
-  const silent = after.every((samples) => samples.subarray(0, length).every((x) => Math.abs(x) <= tolerance));
-  if (silent) return expected;
+  if (isSilent(after, length, tolerance)) return expected;
 
   const matchesAt = (start) => {
     if (start < 0 || start + length > before[0].length) return false;
@@ -175,8 +178,10 @@ export function findJoin(before, after, expected, { maxLag, window, tolerance })
  * (findJoin), from its start on: some stretches never match (AAC fills its
  * noisy bands from a random generator, whose state depends on where the
  * decoding started), so the first of the later part's windows that does is
- * taken, within `overlap` frames. The windows start at whole levels
- * (`peakFactor`), so the levels are cut where the samples are.
+ * taken, within `overlap` frames. Silent windows match anywhere, so they
+ * are passed over; only if all of them are silent are the timestamps
+ * trusted. The windows start at whole levels (`peakFactor`), so the levels
+ * are cut where the samples are.
  *
  * Where a join is expected comes from the two parts' own starts, not from
  * the joins before: timestamps that drift from the samples (a looped or
@@ -188,7 +193,7 @@ export function findJoin(before, after, expected, { maxLag, window, tolerance })
  * @returns {{ from: number, to: number }[] | null}
  */
 export function findJoins(results, parts, peakFactor, options) {
-  const { window, overlap } = options;
+  const { window, overlap, tolerance } = options;
   const step = Math.ceil(window / 2 / peakFactor) * peakFactor;
   const spans = [];
   let from = 0; // where the earlier part starts being kept
@@ -200,11 +205,15 @@ export function findJoins(results, parts, peakFactor, options) {
     const expected = parts[k].from - parts[k - 1].from;
     let skip = 0;
     let at = null;
+    let heard = false; // a window with sound
     for (; skip <= overlap && skip + window <= after.written; skip += step) {
       const rest = after.channels.map((samples) => samples.subarray(skip));
+      if (isSilent(rest, window, tolerance)) continue;
+      heard = true;
       at = findJoin(before.channels, rest, expected + skip, options);
       if (at !== null) break;
     }
+    if (!heard) [skip, at] = [0, expected];
     if (at === null || at <= from || at > before.written) return null;
     spans.push({ from, to: at });
     from = skip;

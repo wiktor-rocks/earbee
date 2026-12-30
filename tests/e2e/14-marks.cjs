@@ -594,6 +594,47 @@ module.exports = async function (h) {
       JSON.stringify({ dragged, line }),
     );
 
+    // The marks keep their place in the side panel's order: put second
+    // there, they stay second whatever is moved along the bar.
+    const storedOrder = () => js(`JSON.parse(localStorage.getItem("earbee.panelOrder"))`);
+    await js(`import("./src/features/panel-order.js").then(({ resetPanelOrder }) => resetPanelOrder())`);
+    await js(`earbee.prefs.set("layout", "panelSide", "right")`);
+    await sleep(400);
+    await js(`document.querySelector(".sidebar-head > .panel-grip").focus()`);
+    for (let i = 0; i < 10 && (await storedOrder()).indexOf("marks") > 1; i++) {
+      key("Up");
+      await sleep(60);
+    }
+    const sideOrder = await storedOrder();
+    await js(`earbee.prefs.set("layout", "panelSide", "bottom")`);
+    await sleep(400);
+    // Speed dropped before Pitch, where it already is.
+    const grip = await middle(".speed-group > .panel-grip");
+    const beforePitch = await js(
+      `(() => { const r = document.querySelector(".pitch-group").getBoundingClientRect(); return Math.round(r.left + 12); })()`,
+    );
+    wc.sendInputEvent({ type: "mouseDown", x: grip.x, y: grip.y, button: "left", clickCount: 1 });
+    for (let i = 1; i <= 6; i++) {
+      const x = Math.round(grip.x + ((beforePitch - grip.x) * i) / 6);
+      wc.sendInputEvent({ type: "mouseMove", x, y: grip.y, button: "left" });
+      await sleep(30);
+    }
+    wc.sendInputEvent({ type: "mouseUp", x: beforePitch, y: grip.y, button: "left", clickCount: 1 });
+    await sleep(150);
+    const inPlace = await storedOrder();
+    await js(`document.querySelector(".speed-group > .panel-grip").focus()`);
+    key("Right");
+    await sleep(100);
+    const stepped = await storedOrder();
+    check(
+      "…the marks keep their place in the side panel's order: a drop in place changes nothing, → only the two sections",
+      sideOrder.slice(0, 3).join() === "speed,marks,pitch" &&
+        inPlace.join() === sideOrder.join() &&
+        stepped.slice(0, 3).join() === "pitch,marks,speed" &&
+        stepped.slice(3).join() === sideOrder.slice(3).join(),
+      JSON.stringify({ sideOrder, inPlace, stepped }),
+    );
+
     await js(`${marksStore}.then((marks) => ${JSON.stringify(added)}.forEach((id) => marks.remove(id)))`);
     await js(`import("./src/features/panel-order.js").then(({ resetPanelOrder }) => resetPanelOrder())`);
     await js(`earbee.prefs.set("layout", "panelSide", "right")`);

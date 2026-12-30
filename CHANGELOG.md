@@ -43,6 +43,26 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: Fixes from a code review: keys in Settings › Shortcuts, a held Ctrl key, the marks' place, silent joins, download names
+
+- **What:** seven bugs a code review of `dev` found, none of them released:
+  1. Settings › Shortcuts: pressing the key a shortcut already has left its button on "Press a key…". It stops waiting now.
+  2. ↺ could put a key on two shortcuts, when another one had it by then, and only one of them worked. It asks first: "M is “Loop on / off” now. Take it back?"
+  3. With a question open in a row, typing in the search moved the focus to the question's button after each letter. The button gets the focus once, when the question appears.
+  4. A play-while-held shortcut on a Ctrl key went on playing when Ctrl was let go before the key in a text field, or when a dialog opened meanwhile. Letting go always ends it now.
+  5. Moving a section in the panel as a bar could move it past the marks in the side panel, or the marks with it. The marks keep their place.
+  6. A looped or edited file with silence where one of its decoded parts starts could be joined up to 50 ms off. (New with "Looped and edited files open without being decoded twice", below.)
+  7. Two downloads with the same title from a site other than YouTube could get the same file name, so the second replaced the first.
+- **Why:** the owner asked for a review before `testing` moves up, and for all of it to be fixed.
+- **How:**
+  - `choose` returns early for the key that's there; `putBack` finds who has the usual keys; both questions are one `Question` (two answers, and what yes saves);
+  - a release whose press started a shortcut goes straight to that shortcut's `up`, before the checks for dialogs and text fields;
+  - in a bar, `moveTo` moves the sound sections among themselves, then puts the marks back at their index;
+  - `findJoins` passes over silent windows, which match anywhere, and trusts the timestamps only when the whole overlap is silent;
+  - an id that had to be cleaned or cut ends in 8 digits of its SHA-256. YouTube's ids never are, so their names stay; another site's item downloaded again may get a new name beside the old file.
+- **Where:** `src/ui/shortcut-editor.js` (`choose`, `ask`, `putBack`, `noteOf`), `src/ui/shortcuts.js` (`handleShortcutKey`), `src/features/panel-order.js` (`moveTo`), `src/core/media.js` (`isSilent`, `findJoins`), `electron/downloader.js` (`fileNameFor`); tests in `tests/unit/media.test.mjs`, `tests/unit/downloader.test.mjs`, `tests/e2e/14-marks.cjs`, `tests/e2e/26-custom-shortcuts.cjs`.
+- **Verified by:** each new check failed on the old code first (the drop in place in the bar wasn't seen failing: only → was). `npm run check`, 701 unit, topics 03, 09, 11, 14 and 26 (222 e2e), 48 smoke. Three looped or re-encoded files decoded in four parts and in one: the same length, no step at any join. Not checked: other keyboards, Windows, a Mac.
+
 ## 2026-12-30: Looped and edited files open without being decoded twice
 
 - **What:** some long files opened slower than they should: their parts, decoded at the same time, didn't join, so EarBee decoded them again in one part ("The 4 parts of … don't join" in the log). The two files known to do it now join. An hour of looped Opus decodes in 11 s; in one part alone it takes 32 s, and that came after the failed try.

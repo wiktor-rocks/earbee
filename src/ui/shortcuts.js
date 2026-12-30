@@ -115,18 +115,25 @@ function handleShortcutKey(isBlocked, event, clickedElement, held) {
   // keyboard), and Shift pressed in between changes what the key types.
   const started = event.type === "keyup" ? held.get(event.code) : undefined;
   if (event.type === "keyup") held.delete(event.code);
+  // It ends whatever has changed since the press: Ctrl let go first in a
+  // text field, or a dialog open now. Nothing else would let the key go.
+  if (started) {
+    event.preventDefault();
+    guarded(started.up)(event);
+    return;
+  }
   if (isBlocked()) return;
   if (event.code.startsWith("Arrow") && isKeyboardFocusedSlider(event.target, clickedElement)) return;
   if (isEnterForControl(event)) return;
 
   const table = /** @type {Shortcut[]} */ (shortcutTable());
-  const shortcut = started ?? matchShortcut(table, event, { menuBar, places: currentPlaces() });
+  const shortcut = matchShortcut(table, event, { menuBar, places: currentPlaces() });
   // In a text field only Ctrl shortcuts work: by the press, since the
   // user's own keys may differ from the table's (Settings › Shortcuts).
   // The keys that move or delete in the text stay the field's, Ctrl+← too
-  // (CONFIG.shortcuts.textKeys); a release still goes to its press.
+  // (CONFIG.shortcuts.textKeys).
   const withCtrl = event.ctrlKey || event.metaKey;
-  const fieldKeeps = !started && CONFIG.shortcuts.textKeys.includes(event.key);
+  const fieldKeeps = CONFIG.shortcuts.textKeys.includes(event.key);
   if (!shortcut || (isTextField(event.target) && (fieldKeeps || !(withCtrl && shortcut.inTextFields !== false))))
     return;
 

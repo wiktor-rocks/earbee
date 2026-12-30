@@ -18,10 +18,12 @@
  *     system keeps (CONFIG.shortcuts.reserved: Tab, copy, paste…).
  *   - A key another shortcut has: the row asks whether to take it. Yes
  *     leaves the other shortcut without it.
- *   - ↺ puts one shortcut back. The bar on top (it stays while the list
- *     scrolls) has a search, by a shortcut's name or its keys, and "Reset
- *     to default", which asks first and then puts every shortcut back;
- *     the field's usual Reset (ui/pref-fields.js) is left out for it.
+ *   - ↺ puts one shortcut back; if another has a usual key of its now, the
+ *     row asks first, so a key is never on two. The bar on top (it stays
+ *     while the list scrolls) has a search, by a shortcut's name or its
+ *     keys, and "Reset to default", which asks first and then puts every
+ *     shortcut back; the field's usual Reset (ui/pref-fields.js) is left
+ *     out for it.
  *   - A changed shortcut's keys are in the accent colour, and its group's
  *     heading counts them. A key's ✕ and the empty "+" show only on the
  *     row under the pointer or with the focus.
@@ -59,6 +61,7 @@ import {
  * @typedef {import("./key-layout.js").KeyedShortcut} KeyedShortcut
  * @typedef {import("./pref-fields.js").FieldActions} FieldActions
  * @typedef {{ code: string, key: string, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean }} KeyPress
+ * @typedef {{ yes: string, no: string, changes: () => [KeyedShortcut, Binding[]][] }} Question Its answers, and what yes saves.
  */
 
 // Keys that are only modifiers: a press waits for the key that goes with them.
@@ -76,11 +79,9 @@ export function renderShortcutEditor(field, actions) {
   let custom = {};
   /** @type {{ id: string, slot: number } | null} */
   let recording = null;
-  /**
-   * @type {{ id: string, text: string,
-   *   take?: { slot: number, binding: Binding, press: KeyPress, from: KeyedShortcut } } | null}
-   */
+  /** @type {{ id: string, text: string, ask?: Question } | null} A row's message, or its question. */
   let note = null;
+  let justAsked = false; // the question is new: its yes button gets the focus, once
   let swallowUp = ""; // the code whose release still belongs to a recorded press
   let drawing = false;
   // The search: the ids of the shortcuts it found, or null without one.
@@ -128,6 +129,13 @@ export function renderShortcutEditor(field, actions) {
     draw();
   };
 
+  /** @param {string} id @param {string} text @param {Question} question */
+  const ask = (id, text, question) => {
+    note = { id, text, ask: question };
+    justAsked = true;
+    draw();
+  };
+
   // A recorded press: kept, refused, or asked about.
   /** @param {KeyedShortcut} shortcut @param {number} slot @param {KeyboardEvent} event */
   function choose(shortcut, slot, event) {
@@ -138,6 +146,12 @@ export function renderShortcutEditor(field, actions) {
         shortcut.id,
         `${text} is kept for the system (moving between controls, copy, paste, the window). Try another key.`,
       );
+    // The key that's there already: nothing to save, so nothing would redraw.
+    const now = current(shortcut)[slot];
+    if (now && sameKey(now, binding)) {
+      note = null;
+      return draw();
+    }
     if (current(shortcut).some((key, i) => i !== slot && sameKey(key, binding)))
       return say(shortcut.id, `${text} is already one of its keys.`);
     // The shortcut that has it: the same key, or the one the press would run (? on any key).
@@ -145,12 +159,52 @@ export function renderShortcutEditor(field, actions) {
     const other = findConflict(table(), binding, shortcut.id) ?? (ran && ran.id !== shortcut.id ? ran : undefined);
     if (other?.fixed) return say(shortcut.id, `${text} is “${nameOf(other)}”, which can't be changed.`);
     if (other) {
-      const take = { slot, binding, press: pressOf(event), from: other };
-      note = { id: shortcut.id, text: `${text} is “${nameOf(other)}”. Use it here instead?`, take };
-      return draw();
+      const press = pressOf(event);
+      return ask(shortcut.id, `${text} is “${nameOf(other)}”. Use it here instead?`, {
+        yes: "Use it here",
+        no: "Keep it there",
+        changes: () => {
+          // What it loses: the same key, and whatever key the press ran there.
+          const held = { ctrl: press.ctrlKey || press.metaKey, shift: press.shiftKey };
+          const theirs = current(other).filter(
+            (key) => !sameKey(key, binding) && !(onKey(key, press, currentPlaces()) && sameModifiers(key, held)),
+          );
+          return [
+            [other, theirs],
+            [shortcut, withKey(shortcut, slot, binding)],
+          ];
+        },
+      });
     }
     note = null;
     return save([[shortcut, withKey(shortcut, slot, binding)]]);
+  }
+
+  // ↺: a shortcut's usual keys back, taken back (once asked) from the
+  // shortcuts that have them now.
+  /** @param {KeyedShortcut} shortcut */
+  function putBack(shortcut) {
+    const keys = usual(shortcut);
+    const isUsual = (key) => keys.some((each) => sameKey(each, key));
+    const others = table().filter((other) => other.id !== shortcut.id && current(other).some(isUsual));
+    if (!others.length) {
+      note = null;
+      return save([[shortcut, keys]]);
+    }
+    const whose = others.map((other) => {
+      const theirs = current(other).filter(isUsual).map(bindingText).join(" and ");
+      return `${theirs} is “${nameOf(other)}” now.`;
+    });
+    return ask(shortcut.id, `${whose.join(" ")} Take it back?`, {
+      yes: "Take it back",
+      no: "Leave it there",
+      changes: () => [
+        ...others.map(
+          (other) => /** @type {[KeyedShortcut, Binding[]]} */ ([other, current(other).filter((key) => !isUsual(key))]),
+        ),
+        [shortcut, keys],
+      ],
+    });
   }
 
   /** @param {KeyboardEvent} event */
@@ -287,10 +341,7 @@ export function renderShortcutEditor(field, actions) {
     reset.hidden = !isChanged;
     reset.addEventListener(
       "click",
-      guarded(() => {
-        note = null;
-        return save([[shortcut, usual(shortcut)]]);
-      }),
+      guarded(() => putBack(shortcut)),
     );
     const item = element(
       "li",
@@ -305,28 +356,24 @@ export function renderShortcutEditor(field, actions) {
     return item;
   }
 
-  // A row's message, or its question about a key another shortcut has.
+  // A row's message, or its question (ask).
   /** @param {KeyedShortcut} shortcut */
   function noteOf(shortcut) {
     const text = element("p", { className: "shortcut-note", role: "status" }, note.text);
-    const take = note.take;
-    if (!take) return text;
-    const yes = element("button", { type: "button", className: "small primary" }, "Use it here");
-    const no = element("button", { type: "button", className: "small" }, "Keep it there");
+    const question = note.ask;
+    if (!question) return text;
+    const yes = element("button", { type: "button", className: "small primary" }, question.yes);
+    const no = element("button", { type: "button", className: "small" }, question.no);
+    // Named like the key buttons, so draw() gives them their focus back.
+    [yes, no].forEach((button, i) => {
+      button.dataset.id = shortcut.id;
+      button.dataset.slot = i ? "no" : "yes";
+    });
     yes.addEventListener(
       "click",
       guarded(() => {
         note = null;
-        // What it loses: the same key, and whatever key the press ran there.
-        const held = { ctrl: take.press.ctrlKey || take.press.metaKey, shift: take.press.shiftKey };
-        const theirs = current(take.from).filter(
-          (key) =>
-            !sameKey(key, take.binding) && !(onKey(key, take.press, currentPlaces()) && sameModifiers(key, held)),
-        );
-        return save([
-          [take.from, theirs],
-          [shortcut, withKey(shortcut, take.slot, take.binding)],
-        ]);
+        return save(question.changes());
       }),
     );
     no.addEventListener("click", () => {
@@ -334,7 +381,9 @@ export function renderShortcutEditor(field, actions) {
       draw();
     });
     text.append(" ", yes, " ", no);
-    queueMicrotask(() => yes.focus());
+    // Once: a later redraw (typing in the search) leaves the focus where it is.
+    if (justAsked) queueMicrotask(() => yes.focus());
+    justAsked = false;
     return text;
   }
 

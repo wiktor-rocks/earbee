@@ -103,10 +103,12 @@ describe("findJoins", () => {
   const drift = 80;
   const starts = [0, 10_000, 20_000, 30_000];
   const parts = starts.map((from) => ({ from }));
-  const decoded = starts.map((from, k) => {
-    const samples = track.slice(from - k * drift, k < 3 ? from - k * drift + 13_000 : undefined);
-    return { channels: [samples], written: samples.length };
-  });
+  const decode = (whole) =>
+    starts.map((from, k) => {
+      const samples = whole.slice(from - k * drift, k < 3 ? from - k * drift + 13_000 : undefined);
+      return { channels: [samples], written: samples.length };
+    });
+  const decoded = decode(track);
   const joined = (spans, results) =>
     Float32Array.from(spans.flatMap(({ from, to }, k) => Array.from(results[k].channels[0].subarray(from, to))));
 
@@ -117,9 +119,9 @@ describe("findJoins", () => {
   });
 
   // As AAC's noisy bands: the start of a part never matches.
-  const noisy = (length) =>
-    decoded.map(({ channels: [samples], written }, k) => ({
-      channels: [samples.map((x, i) => (k === 2 && i < length ? x + 0.01 * Math.cos(i * i) : x))],
+  const noisy = (length, results = decoded) =>
+    results.map(({ channels: [samples], written }, k) => ({
+      channels: [samples.map((x, i) => (k === 2 && i < length && x !== 0 ? x + 0.01 * Math.cos(i * i) : x))],
       written,
     }));
 
@@ -128,6 +130,29 @@ describe("findJoins", () => {
     const spans = findJoins(results, parts, factor, options);
     assert.ok(spans && spans[2].from >= 700 && spans[2].from % factor === 0, JSON.stringify(spans));
     assert.deepEqual(joined(spans, results), track);
+  });
+
+  // The track with silence where the third part starts, `length` frames into it.
+  const third = starts[2] - 2 * drift;
+  const quiet = (length) => track.map((x, i) => (i >= third - 200 && i < third + length ? 0 : x));
+
+  test("a part that starts silent joins where its sound matches, not where the timestamps say", () => {
+    const whole = quiet(700);
+    const results = decode(whole);
+    const spans = findJoins(results, parts, factor, options);
+    assert.ok(spans);
+    assert.deepEqual(joined(spans, results), whole);
+  });
+
+  test("silence all along the overlap: the timestamps are trusted", () => {
+    const spans = findJoins(decode(quiet(2600)), parts, factor, options);
+    assert.ok(spans);
+    assert.equal(spans[1].to, 10_000);
+    assert.equal(spans[2].from, 0);
+  });
+
+  test("silence, then sound that doesn't match: null", () => {
+    assert.equal(findJoins(noisy(5000, decode(quiet(700))), parts, factor, options), null);
   });
 
   test("no match within the overlap, or an empty part: null", () => {

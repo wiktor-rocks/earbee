@@ -134,6 +134,14 @@ describe("fileNameFor", () => {
       assert.equal(path.basename(name), name, id);
       assert.equal(path.win32.basename(name), name, id);
     }
-    assert.equal(fileNameFor("Song", "x".repeat(200), "m4a"), `Song [${"x".repeat(64)}].m4a`);
+    assert.match(fileNameFor("Song", "x".repeat(200), "m4a"), /^Song \[x{55}-[0-9a-f]{8}\]\.m4a$/);
+  });
+
+  test("ids that differ give names that differ, also once cleaned or cut", () => {
+    const name = (id) => fileNameFor("Lesson", id, "m4a");
+    assert.notEqual(name("урок-а"), name("урок-б"));
+    assert.notEqual(name("a/b"), name("a_b"));
+    assert.notEqual(name("x".repeat(64) + "1"), name("x".repeat(64) + "2"));
+    assert.equal(name("урок-а"), name("урок-а"));
   });
 });

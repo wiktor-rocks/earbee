@@ -317,6 +317,106 @@ module.exports = async function (h) {
   await find("");
   await resetAll();
 
+  {
+    // The key it already has, pressed again: nothing changes, and the button
+    // stops waiting.
+    await press("marks.point", 0);
+    key("M");
+    await sleep(300);
+    const same = await shown("marks.point");
+    check(
+      "pressing the key it already has stops waiting, nothing saved",
+      same.keys[0] === "M" && !same.reset && JSON.stringify(saved()) === "{}",
+      JSON.stringify(same),
+    );
+
+    // ↺ when another shortcut has the usual key now: asked first, so the two
+    // never share it.
+    const answer = async (id, label) => {
+      await js(
+        `[...(${row(id)}.querySelectorAll(".shortcut-note button"))].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`,
+      );
+      await sleep(300);
+    };
+    const putBack = async () => {
+      await js(`${row("marks.point")}.querySelector(".shortcut-reset").click()`);
+      await sleep(300);
+      return (await shown("marks.point")).note;
+    };
+    const keysNow = async () => [(await shown("marks.point")).keys[0], (await shown("loop.toggle")).keys[0]].join();
+    await press("loop.toggle", 0);
+    key("M");
+    await sleep(300);
+    await answer("loop.toggle", "Use it here");
+    const taken = await keysNow();
+    const question = await putBack();
+    await answer("marks.point", "Leave it there");
+    const left = await keysNow();
+    await putBack();
+    await answer("marks.point", "Take it back");
+    const returned = await keysNow();
+    check(
+      "↺ asks when another shortcut has the key now; it's left there, or taken back, never on both",
+      taken === "No key,M" &&
+        question.startsWith("M is “Loop on / off” now. Take it back?") &&
+        left === taken &&
+        returned === "M,No key",
+      JSON.stringify({ taken, question, left, returned }),
+    );
+    await resetAll();
+
+    // A question open in a row: its button gets the focus once; typing in
+    // the search then keeps it there, letter after letter.
+    await press("marks.point", 0);
+    key("L");
+    await sleep(300);
+    const asksFirst = await js(`document.activeElement.textContent`);
+    const typedInto = [];
+    for (const text of ["m", "ma", "mark"]) {
+      await find(text);
+      typedInto.push(await js(`document.activeElement === ${bar}.querySelector("input")`));
+    }
+    check(
+      "a question takes the focus once; typing in the search keeps it",
+      asksFirst === "Use it here" && typedInto.every(Boolean) && (await rowsShown()).includes("marks.point"),
+      JSON.stringify({ asksFirst, typedInto }),
+    );
+    await find("");
+    await answer("marks.point", "Keep it there");
+
+    // "Play while held" on Ctrl+K, held in a mark's name: Ctrl let go first,
+    // then K, still ends it. So does letting go with a dialog open.
+    await press("play.hold", 0);
+    key("K", ["control"]);
+    await sleep(300);
+    const holdKey = (await shown("play.hold")).keys[0];
+    await close();
+    await ensurePaused();
+    const holdAndLetGo = async (meanwhile) => {
+      wc.sendInputEvent({ type: "keyDown", keyCode: "K", modifiers: ["control"] });
+      await sleep(300);
+      const plays = await playing();
+      await js(meanwhile);
+      wc.sendInputEvent({ type: "keyUp", keyCode: "K" });
+      await sleep(300);
+      const still = await playing();
+      await ensurePaused();
+      return { plays, still };
+    };
+    await js(`document.querySelector("#marksList .mark-name").focus()`);
+    const inField = await holdAndLetGo(`0`);
+    await js(`document.activeElement.blur()`);
+    const underDialog = await holdAndLetGo(`document.getElementById("settingsButton").click()`);
+    check(
+      "a held Ctrl key ends when it's let go, in a text field after Ctrl, or with a dialog open",
+      holdKey === "Ctrl+K" && inField.plays && !inField.still && underDialog.plays && !underDialog.still,
+      JSON.stringify({ holdKey, inField, underDialog }),
+    );
+    await js(`window.dispatchEvent(new Event("blur"))`); // whatever happened, nothing stays held
+    await openTab();
+    await resetAll();
+  }
+
   // "Not here" (a usual key this keyboard doesn't have) always shows, even
   // in a second key's place, where an empty "+" is quiet. Here \ is typed
   // by its own key, and the key beside Shift types a letter: Loop the bar's

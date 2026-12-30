@@ -100,12 +100,21 @@ function layout(next) {
   order = next;
 }
 
-/** `key` moved to before the section now at `gap` (the end: order.length). @param {string} key @param {number} gap */
+/**
+ * `key` moved to before the section now at `gap` (the end: order.length).
+ * In a bar the marks aren't in the row: the sound sections are moved among
+ * themselves, and the marks keep their place for the side panel.
+ * @param {string} key @param {number} gap
+ */
 function moveTo(key, gap) {
-  const from = order.indexOf(key);
-  if (gap === from || gap === from + 1) return false;
-  const next = order.filter((other) => other !== key);
-  next.splice(gap > from ? gap - 1 : gap, 0, key);
+  const marksAt = isPanelBar() ? order.indexOf(MARKS) : -1;
+  const row = marksAt < 0 ? order : order.filter((other) => other !== MARKS);
+  const to = marksAt >= 0 && marksAt < gap ? gap - 1 : gap;
+  const from = row.indexOf(key);
+  if (to === from || to === from + 1) return false;
+  const next = row.filter((other) => other !== key);
+  next.splice(to > from ? to - 1 : to, 0, key);
+  if (marksAt >= 0) next.splice(marksAt, 0, MARKS);
   layout(next);
   store(ORDER_KEY, JSON.stringify(order));
   return true;

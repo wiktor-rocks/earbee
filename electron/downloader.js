@@ -147,19 +147,24 @@ function parseChapters(text) {
   return chapters.sort((a, b) => a.start - b.start);
 }
 
+const MAX_ID_LENGTH = 64;
 // A file name made from the video's title, safe on every system. The id
 // is yt-dlp's: a YouTube id is letters, digits, - and _, but for another
 // site it can come from the link itself, so anything else becomes _ (no
-// folder, no ..).
+// folder, no ..), and a long one is cut. Such an id ends in a hash of the
+// whole one: two that differ never give one name, where the second
+// download would replace the first.
 function fileNameFor(title, id, extension) {
   const clean = String(title)
     .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 150);
-  const safeId = String(id)
-    .replace(/[^A-Za-z0-9_-]/g, "_")
-    .slice(0, 64);
+  let safeId = String(id).replace(/[^A-Za-z0-9_-]/g, "_");
+  if (safeId !== String(id) || safeId.length > MAX_ID_LENGTH) {
+    const hash = crypto.createHash("sha256").update(String(id)).digest("hex").slice(0, 8);
+    safeId = `${safeId.slice(0, MAX_ID_LENGTH - hash.length - 1)}-${hash}`;
+  }
   return `${clean || "Download"} [${safeId}].${extension}`;
 }
 
