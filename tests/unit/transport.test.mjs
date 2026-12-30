@@ -226,6 +226,76 @@ describe("A–B loop", () => {
     assert.equal(events.at(-1)[0], "jump");
   });
 
+  // The engine is ahead of what's heard by the output delay, so a loop's end
+  // set just ahead of the ear (] snapped to the coming beat) is behind it.
+  for (const early of [0.02, 0.05, 0.08]) {
+    test(`a loop's end set ${early * 1000} ms before it's heard is looped, in time`, () => {
+      const { transport, events } = setup(60);
+      outputDelay = 0.085;
+      transport.play();
+      clock = 10 - early + outputDelay;
+      frame();
+      near(transport.position, 10 - early);
+      const marks = [];
+      transport.on("jump", (time, info) => marks.push(info));
+      events.length = 0;
+      transport.setLoop({ start: 6, end: 10 });
+
+      const { input, loopStart, loopEnd } = scheduled.at(-1);
+      assert.deepEqual([loopStart, loopEnd], [6, 10]);
+      near(input, 6 + outputDelay - early, "as far into the loop as it was past its end:");
+      // The cursor shows what's heard: up to the end, then from the start,
+      // never past the end, so a pause there stays in the loop.
+      near(transport.position, 10 - early);
+      assert.deepEqual(events, [], "not a move of yours");
+      clock += early + 0.001;
+      near(transport.position, 6.001);
+      frame();
+      assert.deepEqual(marks, [{ wrapped: true }], "a wrap like any other");
+      clock += 3;
+      near(transport.position, 9.001);
+      clock += 1;
+      near(transport.position, 6.001);
+    });
+  }
+
+  test("a pause just after such a wrap rests in the loop, and Play goes on in it", () => {
+    const { transport } = setup(60);
+    outputDelay = 0.085;
+    transport.play();
+    clock = 10.065; // 9.98 heard
+    transport.setLoop({ start: 6, end: 10 });
+    clock += 0.04;
+    transport.pause();
+    near(transport.position, 6.02);
+    transport.play();
+    assert.deepEqual([scheduled.at(-1).loopStart, scheduled.at(-1).loopEnd], [6, 10]);
+  });
+
+  test("a loop's end set at the track's end just before it's heard is looped too", () => {
+    const { transport } = setup();
+    outputDelay = 0.085;
+    transport.play();
+    clock = 10.065;
+    transport.setLoop({ start: 6, end: 10 });
+    assert.deepEqual([scheduled.at(-1).input, scheduled.at(-1).loopStart, scheduled.at(-1).loopEnd], [6, 6, 10]);
+    clock += 3;
+    assert.equal(transport.state, "playing");
+    near(transport.position, 6 + 3 - outputDelay);
+  });
+
+  test("the loop's start moved up while the engine has wrapped already: from the new start", () => {
+    const { transport } = setup();
+    outputDelay = 0.085;
+    transport.setLoop({ start: 1, end: 3 });
+    transport.seek(1);
+    transport.play();
+    clock = 2.05; // 2.965 heard, the engine at 1.05
+    near(transport.position, 2.965);
+    transport.setLoop({ start: 2, end: 3 });
+    assert.deepEqual([scheduled.at(-1).input, scheduled.at(-1).loopStart, scheduled.at(-1).loopEnd], [2, 2, 3]);
+  });
+
   test("from before the loop, playback runs into it and is caught there", () => {
     const { transport } = setup();
     transport.setLoop({ start: 2, end: 4 });

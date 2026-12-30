@@ -29,6 +29,49 @@ module.exports = async function (h) {
   check("audio engine works offline", await js(`__nodes.length > 0`), `blocked: ${JSON.stringify(blocked)}`);
   check("no network requests", blocked.length === 0, JSON.stringify(blocked));
 
+  // The EQ's Focus, measured on the filters of an engine of its own: flat
+  // inside its range, 3 dB down at its ends, 48 dB an octave outside.
+  const focus = await js(`(async () => {
+    const { createAudioEngine } = await import("./src/audio/engine.js");
+    const filters = [];
+    const create = BaseAudioContext.prototype.createBiquadFilter;
+    BaseAudioContext.prototype.createBiquadFilter = function () {
+      const filter = create.call(this);
+      filters.push(filter);
+      return filter;
+    };
+    const engine = createAudioEngine({ onError: () => {} });
+    try {
+      await engine.init();
+    } finally {
+      BaseAudioContext.prototype.createBiquadFilter = create;
+    }
+    engine.setEq({}, true);
+    engine.setFocus({ highpass: 200, lowpass: 1600 });
+    await new Promise((done) => setTimeout(done, 500)); // the ramp to them
+    const hz = new Float32Array([100, 200, 252, 400, 800, 1270, 1600, 3200]);
+    const total = new Array(hz.length).fill(0);
+    for (const filter of filters) {
+      const gains = new Float32Array(hz.length);
+      filter.getFrequencyResponse(hz, gains, new Float32Array(hz.length));
+      gains.forEach((gain, i) => (total[i] += 20 * Math.log10(gain)));
+    }
+    await filters[0].context.close();
+    __nodes.pop(); // __sample reads the newest engine: the app's again
+    __contexts.pop();
+    return total.map((dB) => Number(dB.toFixed(1)));
+  })()`);
+  const about = (dB, wanted, margin = 0.3) => Math.abs(dB - wanted) <= margin;
+  check(
+    "the Focus is flat inside its range, 3 dB down at its ends and cuts the rest",
+    about(focus[1], -3) &&
+      about(focus[6], -3) &&
+      focus.slice(2, 6).every((dB) => about(dB, 0)) &&
+      focus[0] < -45 &&
+      focus[7] < -45,
+    JSON.stringify(focus),
+  );
+
   // Shift+drag creates a loop
   await drag(1, 2, ["shift"]);
   let loop = await loopRange();

@@ -43,6 +43,19 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: The Focus is flat inside its range, and a loop's end set just before the beat loops
+
+- **What:** two sound faults, both in 0.4.1 already:
+  1. The EQ's Focus made the notes near the ends of its range louder, by up to 8 dB. It now leaves everything inside the range as it is, so the notes near its ends are quieter than before.
+  2. While playing, a loop's end set just before it was heard didn't loop: playback ran on to the end of the track, with the loop shown as on. It happened with `]` just before a beat (the end snaps to it), and with `\`, `-`, L or a dragged end. It now loops, in time.
+- **Why:** H4 and H3 of the full code review of `dev`.
+- **How:**
+  - **Focus:** Web Audio reads the Q of a low-pass and a high-pass in decibels, and it was given the plain Butterworth numbers. It gets `20 * Math.log10(q)` now. The bands' Q ("peaking") isn't in decibels and stays. The entry of 2026-10-30 says the Focus was flat; it wasn't. The presets' ranges are the same.
+  - **Loop:** the engine runs ahead of what's heard by the output delay (about 85 ms, more on Bluetooth). `setLoop` looked only at what's heard, so an engine already past the new end was sent on without the loop. It's now sent back by the loop's length, as if the loop had been there. That counts as the loop's own wrap, so the start point stays, and the cursor goes back when the end is heard (`wrappedUntil`).
+  - If the loop's start is moved up while the engine has wrapped already, playback goes to the new start.
+- **Where:** `src/audio/engine.js` (`buildGraph`), `src/audio/transport.js` (`setLoop`, `apply`, `positionHeardAt`); tests in `tests/unit/transport.test.mjs`, `tests/e2e/03-audio-and-loop.cjs` (the response of the real filters).
+- **Verified by:** the new loop tests, which failed on the old code first; the Focus from 200 to 1600 Hz, measured in the app: −3.0 dB at both ends, within 0.1 dB of flat between them, −48 dB an octave outside (the old numbers gave +4.6 dB at an end). `npm run check`; 741 unit, topics 03, 04, 05 and 20, 48 smoke. Topic 20's "← ← ← go back a beat each" failed in one run and passed in the other three: it leaves playback about 55 ms to start in. Not checked: by ear, Bluetooth, Windows, a Mac.
+
 ## 2026-12-30: Fixes from a code review: stems that can't be loaded, or whose copy was lost; letters on Arabic, Thai and Hindi keyboards
 
 - **What:** three findings of a code review of `dev`, none of them released:

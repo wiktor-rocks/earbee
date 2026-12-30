@@ -79,7 +79,9 @@ export function createAudioEngine({ onError }) {
       for (const q of qs) {
         const filter = context.createBiquadFilter();
         filter.type = type;
-        filter.Q.value = q;
+        // A low-pass's and a high-pass's Q is in decibels (Web Audio); the
+        // bands' "peaking" Q, below, isn't.
+        filter.Q.value = 20 * Math.log10(q);
         filter.frequency.value = type === "highpass" ? FOCUS_FLOOR : context.sampleRate / 2;
         node.connect(filter);
         node = filter;

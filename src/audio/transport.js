@@ -77,6 +77,10 @@ export function createTransport({ engine, getRate, getSemitones }) {
   // cursor doesn't flick back while the audio catches up.
   /** @type {{ outputTime: number, input: number } | null} */
   let pendingJump = null;
+  // Until when (AudioContext clock) what's heard may still be past the end of
+  // a loop set just before it: the engine, ahead by the output delay, had
+  // gone past it and was sent back (setLoop). Shown in the loop meanwhile.
+  let wrappedUntil = -Infinity;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let endTimer = null;
   /** @type {number | null} */
@@ -90,6 +94,8 @@ export function createTransport({ engine, getRate, getSemitones }) {
 
   const isPlaying = () => state === "playing";
   const inLoop = (position) => loop !== null && position >= loop.start && position < loop.end;
+  // A position past the loop's end, where the loop would have taken it.
+  const wrapped = (position) => loop.start + ((position - loop.start) % (loop.end - loop.start));
 
   function setState(next) {
     if (state === next) return;
@@ -113,16 +119,18 @@ export function createTransport({ engine, getRate, getSemitones }) {
       if (heardAt < pendingJump.outputTime) return pendingJump.input;
       if (sinceEvent === 0) pendingJump = null; // audible now, no longer needed
     }
-    return timelinePositionAt(segments, heardAt, duration);
+    const position = timelinePositionAt(segments, heardAt, duration);
+    return heardAt < wrappedUntil && loop && position >= loop.end ? wrapped(position) : position;
   }
 
   /**
    * Starts a new segment now. Without `input` it continues seamlessly from
-   * the current position.
-   * @param {{ input?: number, active: boolean }} change
+   * the current position. `wraps`: `input` is where the loop takes playback
+   * from past its end, so it's no jump: it shows once it's heard.
+   * @param {{ input?: number, active: boolean, wraps?: boolean }} change
    * @returns {boolean} Whether the position jumped.
    */
-  function apply({ input, active }) {
+  function apply({ input, active, wraps = false }) {
     const at = engine.now();
     const continuation = timelinePositionAt(segments, at, duration);
     const start = clamp(input ?? continuation, 0, duration);
@@ -144,8 +152,9 @@ export function createTransport({ engine, getRate, getSemitones }) {
 
     // A seamless segment keeps an earlier jump that isn't audible yet (e.g.
     // Play right after Stop must still report the stop position).
-    const jumped = Math.abs(start - continuation) > 0.001;
+    const jumped = !wraps && Math.abs(start - continuation) > 0.001;
     if (jumped) pendingJump = { outputTime: at, input: start };
+    if (wraps) wrappedUntil = at;
     lastDrawn = null;
 
     clearTimeout(endTimer);
@@ -183,10 +192,10 @@ export function createTransport({ engine, getRate, getSemitones }) {
   function draw() {
     rafId = requestAnimationFrame(draw);
     const position = currentPosition();
-    const wrapped = lastDrawn !== null && position < lastDrawn - 0.001;
+    const hasWrapped = lastDrawn !== null && position < lastDrawn - 0.001;
     lastDrawn = position;
     onPosition(position);
-    if (wrapped) events.emit("jump", position, { wrapped: true });
+    if (hasWrapped) events.emit("jump", position, { wrapped: true });
   }
 
   function stopDrawing() {
@@ -250,19 +259,31 @@ export function createTransport({ engine, getRate, getSemitones }) {
   }
 
   // Sets the A–B loop ({ start, end } in seconds) or removes it (null).
-  /** @param {Loop | null} next */
   // While playing outside the new loop, playback moves to its start, so
   // a loop you just drew or turned on is what you hear.
+  // Inside it by what's heard, the engine may be past its end already (by
+  // the output delay; ] snapped to the coming beat does this): it goes back
+  // by the loop's length, in time, as if the loop had been there.
+  /** @param {Loop | null} next */
   function setLoop(next) {
     loop = next && duration ? { start: clamp(next.start, 0, duration), end: clamp(next.end, 0, duration) } : null;
     if (loop && loop.end <= loop.start) loop = null;
 
-    const input = isPlaying() && loop && !inLoop(currentPosition()) ? loop.start : undefined;
-    if (duration && apply({ input, active: isPlaying() })) {
+    let input;
+    let wraps = false;
+    const heard = currentPosition();
+    if (isPlaying() && loop) {
+      const ahead = timelinePositionAt(segments, engine.now(), duration);
+      wraps = inLoop(heard) && ahead >= loop.end;
+      if (wraps) input = wrapped(ahead);
+      else if (!inLoop(heard) || ahead < loop.start) input = loop.start;
+    }
+    if (duration && apply({ input, active: isPlaying(), wraps })) {
       const position = currentPosition();
       onPosition(position);
       events.emit("jump", position);
     }
+    if (wraps) lastDrawn = heard; // so the next frames see the wrap
     events.emit("loop", loop);
   }
 
@@ -272,6 +293,7 @@ export function createTransport({ engine, getRate, getSemitones }) {
     clearTimeout(endTimer);
     endTimer = null;
     pendingJump = null;
+    wrappedUntil = -Infinity;
     segments = [];
     duration = newDuration;
     loop = null;
