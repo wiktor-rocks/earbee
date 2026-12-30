@@ -43,6 +43,16 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: Looped and edited files open without being decoded twice
+
+- **What:** some long files opened slower than they should: their parts, decoded at the same time, didn't join, so EarBee decoded them again in one part ("The 4 parts of … don't join" in the log). The two files known to do it now join. An hour of looped Opus decodes in 11 s; in one part alone it takes 32 s, and that came after the failed try.
+- **Why:** seen on 2026-10-18 and 2026-10-25 with files made by ffmpeg. The YouTube downloads and recordings measured (18 files) all joined before, too, so this is for looped, cut or re-encoded files.
+- **How:** two causes.
+  - **The drifts added up.** Such a file's timestamps drift from its samples, 40 ms per part in that hour, within the 50 ms allowed. But each join was expected at a place that carried the drift of the joins before it, so the second one looked 80 ms off. It's now expected from the two parts' own starts.
+  - **Some AAC never decodes the same twice.** AAC fills noisy bands at random, depending on where decoding started. Only a part's first 2,048 samples were compared; now the parts overlap by a second (`CONFIG.audio.parallel.overlap`), and the first stretch that matches exactly is the join (20 to 85 ms in, in those files). With no match, the file is still decoded in one part: slower, never wrong.
+- **Where:** `src/core/media.js` (`findJoins`, moved from the decoder; `joinParts` takes where each part starts and ends), `src/audio/decoder.js` (`decodeInWorkers`), `src/config.js`; `tests/unit/media.test.mjs`; `docs/diagnostics/long-file-loading.md`; a comment in `tests/diagnostics/profile-load.cjs`.
+- **Verified by:** `npm run check`, 697 unit, topics 03 and 11. In the app, three such files in four parts and in one: the same length, no step at any join, the Opus one with the same samples (every 997th compared, and all near the joins). The AAC ones differ by the noise alone (41 and 48 dB below the sound), as after any seek.
+
 ## 2026-12-30: No more seams in the two-colour waveform
 
 - **What:** with Settings › Waveform › Peak + loudness, a zoomed-in waveform had a brighter strip, 2 or 3 pixels wide, wherever two of its canvases meet. It's gone, at every display scaling, played or not.

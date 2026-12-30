@@ -228,7 +228,8 @@ const BENCHMARKS = {
     }
 
     // Where each piece starts in the one-part track, and how far that is
-    // from where the timestamps put it (the join's lag).
+    // from where the timestamps put it: the join's lag, plus how far into the
+    // part the first match was (0 but for AAC's noisy stretches).
     const reference = one.decoded.pieces[0];
     result.framesOnePart = reference[0].length;
     const planned = splitFrames(Math.ceil(info.duration * sampleRate), ${workers}, peakFactor);

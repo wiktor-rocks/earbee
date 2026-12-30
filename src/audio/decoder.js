@@ -1,5 +1,5 @@
 import { CONFIG } from "../config.js";
-import { downsampleLevels, findJoin, joinParts, readWhole, splitFrames } from "../core/media.js";
+import { downsampleLevels, findJoins, joinParts, readWhole, splitFrames } from "../core/media.js";
 
 /* =====================================================================
  * DECODER
@@ -27,7 +27,7 @@ import { downsampleLevels, findJoin, joinParts, readWhole, splitFrames } from ".
  *
  * In parallel, each part but the first starts decoding a little early to
  * warm up, and decodes a little past its end; the parts are then joined
- * where their samples match (core/media.js findJoin), because timestamps
+ * where their samples match (core/media.js findJoins), because timestamps
  * aren't always sample-exact. If they don't match, the track is decoded
  * again in one part: slower, never wrong.
  * ===================================================================== */
@@ -92,25 +92,6 @@ function startWorker(media, onWritten) {
   };
 }
 
-// Where each part ends (where the next one starts), or null if two parts
-// don't join.
-function findJoins(results, parts, sampleRate) {
-  const { maxLag, joinWindow, joinTolerance } = CONFIG.audio.parallel;
-  const options = { maxLag: Math.ceil(maxLag * sampleRate), window: joinWindow, tolerance: joinTolerance };
-  const keep = [];
-  let start = 0; // where the part before starts in the track
-  for (let k = 1; k < results.length; k++) {
-    // A part that got (almost) nothing: the track ended early.
-    if (results[k].written < joinWindow) return null;
-    const at = findJoin(results[k - 1].channels, results[k].channels, parts[k].from - start, options);
-    if (at === null || at <= 0 || at > results[k - 1].written) return null;
-    keep.push(at);
-    start += at;
-  }
-  keep.push(results.at(-1).written);
-  return keep;
-}
-
 /** @param {Media} media @param {DecodeOptions} options @returns {Promise<Decoded>} */
 async function decodeInWorkers(media, options) {
   const { prepare, onProgress, signal } = options;
@@ -144,20 +125,26 @@ async function decodeInWorkers(media, options) {
     report = () => onProgress?.(Math.min(1, written.reduce((sum, frames) => sum + (frames ?? 0), 0) / total));
 
     // Each part but the last decodes a little past its end, for the join.
-    const { preRoll, maxLag, joinWindow } = CONFIG.audio.parallel;
-    const overlap = Math.ceil(maxLag * sampleRate) + joinWindow;
+    const { preRoll, joinWindow, joinTolerance } = CONFIG.audio.parallel;
+    const joining = {
+      maxLag: Math.ceil(CONFIG.audio.parallel.maxLag * sampleRate),
+      overlap: Math.ceil(CONFIG.audio.parallel.overlap * sampleRate),
+      window: joinWindow,
+      tolerance: joinTolerance,
+    };
+    const extra = joining.overlap + joining.maxLag + joinWindow;
     while (workers.length < parts.length) start();
     await unlessAborted(Promise.all(workers.slice(1).map((worker) => worker.open())));
     let results = await unlessAborted(
       Promise.all(
         parts.map(({ from, to }, k) =>
-          workers[k].decode({ peakFactor: plan.peakFactor, from, to: to + overlap, preRoll }),
+          workers[k].decode({ peakFactor: plan.peakFactor, from, to: to + extra, preRoll }),
         ),
       ),
     );
 
-    const keep = findJoins(results, parts, sampleRate);
-    if (!keep) {
+    const spans = findJoins(results, parts, plan.peakFactor, joining);
+    if (!spans) {
       console.warn(`The ${parts.length} parts of “${media.name}” don't join; decoding it in one part.`);
       results = null; // not kept alive while the track decodes again
       // Nor these workers (and their memory): `finally` would only end
@@ -165,7 +152,7 @@ async function decodeInWorkers(media, options) {
       for (const worker of workers.splice(0)) worker.terminate();
       return decodeInWorkers(media, { ...options, workers: 1 });
     }
-    const { pieces, levels, frames } = joinParts(results, keep, plan.peakFactor);
+    const { pieces, levels, frames } = joinParts(results, spans, plan.peakFactor);
     return { pieces, levels, sampleRate, duration: frames / sampleRate };
   } finally {
     signal?.removeEventListener("abort", onAbort);

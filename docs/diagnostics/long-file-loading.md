@@ -67,6 +67,8 @@ The risk of decoding in parts is the joins. A decoder started in the middle of a
 - **Placing a part by its samples.**
   - The timestamps aren't always sample-exact: in the WebM files, every Opus part came out 48 frames (1 ms) late. WebM timestamps are rounded to the millisecond, and Opus's codec delay isn't taken off mid-stream.
   - So each part decodes a little past its end. The next part is placed where its first 2,048 samples equal the earlier part's, within ±50 ms of where the timestamps put it (`findJoin`).
+  - **Since 2026-12-30** the parts overlap by 1 s (`overlap`), and the join is the first stretch of it that matches (`findJoins`): AAC's noisy stretches, below, never do. In two files made with ffmpeg the later part matched after 20 to 85 ms.
+  - Where a part is expected comes from the two parts' own starts, not from the joins before. It used to add the drifts up: in an hour of looped Opus, whose timestamps drift 40 ms per part from its samples, the second join looked 80 ms off, and the file was decoded twice.
   - If no place matches, the track is decoded again in one part. That's slower, but never wrong.
 - **The check.** The `seams` runs decode each file with one worker and with 4 (8 for a 10-minute MP3), compare every sample, and report each join's lag:
 

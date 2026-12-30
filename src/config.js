@@ -135,12 +135,15 @@ export const CONFIG = {
     // warmed up (MP3, AAC and Opus are then sample-exact), and the parts
     // are joined where their samples match: within `maxLag` seconds of
     // where the timestamps say, over `joinWindow` frames, to `joinTolerance`
-    // (see core/media.js findJoin and docs/diagnostics/long-file-loading.md).
+    // (see core/media.js findJoins and docs/diagnostics/long-file-loading.md).
+    // AAC's noisy bands never decode the same twice, so the match is looked
+    // for in the first `overlap` seconds of a part, which both parts decode.
     parallel: {
       minDuration: 60,
       maxWorkers: 4,
       preRoll: 1,
       maxLag: 0.05,
+      overlap: 1,
       joinWindow: 2048,
       joinTolerance: 1e-4,
     },

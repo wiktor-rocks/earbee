@@ -168,19 +168,67 @@ export function findJoin(before, after, expected, { maxLag, window, tolerance })
 }
 
 /**
+ * What each decoded part keeps, as its own frames [from, to), so that they
+ * run on from one another; null if two parts don't join.
+ *
+ * Each join is where the later part's samples match the earlier one's
+ * (findJoin), from its start on: some stretches never match (AAC fills its
+ * noisy bands from a random generator, whose state depends on where the
+ * decoding started), so the first of the later part's windows that does is
+ * taken, within `overlap` frames. The windows start at whole levels
+ * (`peakFactor`), so the levels are cut where the samples are.
+ *
+ * Where a join is expected comes from the two parts' own starts, not from
+ * the joins before: timestamps that drift from the samples (a looped or
+ * edited file) are then only as far off as they drift within one part.
+ * @param {{ channels: Float32Array[], written: number }[]} results
+ * @param {{ from: number }[]} parts  where each starts, by the timestamps
+ * @param {number} peakFactor  samples per level
+ * @param {{ maxLag: number, window: number, tolerance: number, overlap: number }} options  in frames
+ * @returns {{ from: number, to: number }[] | null}
+ */
+export function findJoins(results, parts, peakFactor, options) {
+  const { window, overlap } = options;
+  const step = Math.ceil(window / 2 / peakFactor) * peakFactor;
+  const spans = [];
+  let from = 0; // where the earlier part starts being kept
+  for (let k = 1; k < results.length; k++) {
+    const before = results[k - 1];
+    const after = results[k];
+    // A part that got (almost) nothing: the track ended early.
+    if (after.written < window) return null;
+    const expected = parts[k].from - parts[k - 1].from;
+    let skip = 0;
+    let at = null;
+    for (; skip <= overlap && skip + window <= after.written; skip += step) {
+      const rest = after.channels.map((samples) => samples.subarray(skip));
+      at = findJoin(before.channels, rest, expected + skip, options);
+      if (at !== null) break;
+    }
+    if (at === null || at <= from || at > before.written) return null;
+    spans.push({ from, to: at });
+    from = skip;
+  }
+  spans.push({ from, to: results.at(-1).written });
+  return spans;
+}
+
+/**
  * Puts decoded parts end to end, without copying the samples: part k keeps
- * its first `keep[k]` frames (where the next part starts). The pieces stay
- * separate (they're played one after the other); the waveform levels,
- * which are small, are joined per channel.
+ * its frames `spans[k]` (findJoins). The pieces stay separate (they're
+ * played one after the other); the waveform levels, which are small, are
+ * joined per channel.
  * @param {{ channels: Float32Array[], levels: Levels[] }[]} parts
- * @param {number[]} keep  frames kept of each part
+ * @param {{ from: number, to: number }[]} spans  frames kept of each part, `from` a multiple of `peakFactor`
  * @param {number} peakFactor  samples per level
  * @returns {{ pieces: Float32Array[][], levels: Levels[], frames: number }}
  */
-export function joinParts(parts, keep, peakFactor) {
-  const pieces = parts.map((part, k) => part.channels.map((samples) => samples.subarray(0, keep[k])));
+export function joinParts(parts, spans, peakFactor) {
+  const pieces = parts.map((part, k) => part.channels.map((samples) => samples.subarray(spans[k].from, spans[k].to)));
   const join = (c, key) => {
-    const kept = parts.map((part, k) => part.levels[c][key].subarray(0, Math.ceil(keep[k] / peakFactor)));
+    const kept = parts.map((part, k) =>
+      part.levels[c][key].subarray(spans[k].from / peakFactor, Math.ceil(spans[k].to / peakFactor)),
+    );
     const joined = new Float32Array(kept.reduce((sum, array) => sum + array.length, 0));
     let offset = 0;
     for (const array of kept) {
@@ -190,7 +238,7 @@ export function joinParts(parts, keep, peakFactor) {
     return joined;
   };
   const levels = parts[0].levels.map((_, c) => ({ peak: join(c, "peak"), rms: join(c, "rms") }));
-  return { pieces, levels, frames: keep.reduce((sum, frames) => sum + frames, 0) };
+  return { pieces, levels, frames: spans.reduce((sum, { from, to }) => sum + to - from, 0) };
 }
 
 /** @typedef {{ peak: Float32Array, rms: Float32Array }} Levels One channel's waveform levels (downsampleLevels). */

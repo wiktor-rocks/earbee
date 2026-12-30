@@ -8,6 +8,7 @@ import {
   decodedBytes,
   downsampleLevels,
   findJoin,
+  findJoins,
   fitsInMemory,
   joinParts,
   splitFrames,
@@ -94,6 +95,48 @@ describe("findJoin", () => {
   });
 });
 
+describe("findJoins", () => {
+  const options = { maxLag: 100, window: 256, tolerance: 1e-4, overlap: 2000 };
+  const factor = 10;
+  const track = chirp(40_000);
+  // Four parts by timestamps that say 80 frames more than there are, per part.
+  const drift = 80;
+  const starts = [0, 10_000, 20_000, 30_000];
+  const parts = starts.map((from) => ({ from }));
+  const decoded = starts.map((from, k) => {
+    const samples = track.slice(from - k * drift, k < 3 ? from - k * drift + 13_000 : undefined);
+    return { channels: [samples], written: samples.length };
+  });
+  const joined = (spans, results) =>
+    Float32Array.from(spans.flatMap(({ from, to }, k) => Array.from(results[k].channels[0].subarray(from, to))));
+
+  test("a drift within maxLag per part joins, however many parts", () => {
+    const spans = findJoins(decoded, parts, factor, options);
+    assert.ok(spans);
+    assert.deepEqual(joined(spans, decoded), track);
+  });
+
+  // As AAC's noisy bands: the start of a part never matches.
+  const noisy = (length) =>
+    decoded.map(({ channels: [samples], written }, k) => ({
+      channels: [samples.map((x, i) => (k === 2 && i < length ? x + 0.01 * Math.cos(i * i) : x))],
+      written,
+    }));
+
+  test("a part whose start doesn't match joins further on, at a whole level", () => {
+    const results = noisy(700);
+    const spans = findJoins(results, parts, factor, options);
+    assert.ok(spans && spans[2].from >= 700 && spans[2].from % factor === 0, JSON.stringify(spans));
+    assert.deepEqual(joined(spans, results), track);
+  });
+
+  test("no match within the overlap, or an empty part: null", () => {
+    assert.equal(findJoins(noisy(5000), parts, factor, options), null);
+    const empty = [...decoded.slice(0, 3), { channels: [new Float32Array(10)], written: 10 }];
+    assert.equal(findJoins(empty, parts, factor, options), null);
+  });
+});
+
 describe("joinParts", () => {
   test("parts cut at their joins give the whole track, levels included", () => {
     const factor = 10;
@@ -104,8 +147,13 @@ describe("joinParts", () => {
       const samples = whole.slice(from, Math.min(to + 300, whole.length));
       return { channels: [samples], levels: [downsampleLevels(samples, factor)] };
     });
-    const keep = bounds.map(({ from, to }, k) => (k + 1 < bounds.length ? to - from : parts[k].channels[0].length));
-    const { pieces, levels, frames } = joinParts(parts, keep, factor);
+    // The middle part starts 5 levels late, and the first runs on to there.
+    const late = [0, 5 * factor, 0];
+    const spans = bounds.map(({ from, to }, k) => ({
+      from: late[k],
+      to: k + 1 < bounds.length ? to - from + late[k + 1] : parts[k].channels[0].length,
+    }));
+    const { pieces, levels, frames } = joinParts(parts, spans, factor);
 
     assert.equal(frames, whole.length);
     const joined = new Float32Array(frames);
