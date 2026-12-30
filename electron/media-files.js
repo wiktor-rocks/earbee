@@ -127,7 +127,8 @@ function createMediaFiles() {
     share(file, { offset = 0, size = null, name = path.basename(file), project = null } = {}) {
       const token = crypto.randomUUID();
       shared.set(token, { path: file, name, offset, size, project });
-      return `${SCHEME}://${token}/${encodeURIComponent(name)}`;
+      // Half an emoji (a name cut short) can't be in a URL.
+      return `${SCHEME}://${token}/${encodeURIComponent(name.replace(/\p{Cs}/gu, "\ufffd"))}`;
     },
     /**
      * Serves something else under a URL from share(), from now on (a

@@ -13,6 +13,7 @@
 //   https://fake.test/forbidden YouTube refuses the stream (HTTP 403)
 //   https://fake.test/flaky     refuses once (403), then works like /song
 //   https://fake.test/chapters  like /song, with chapters (any other: none)
+//   https://fake.test/japanese  like /song, with a title of 100 Japanese letters
 //   https://fake.test/small     like /song, but its video is only 480p
 // A video's picture is as tall as -f asks (height<=N), at most 1080p.
 // A search (ytsearchN:words or scsearchN:words, with --flat-playlist)
@@ -112,7 +113,7 @@ fs.writeFileSync(path.join(__dirname, "output", "fake-yt-dlp-args.json"), JSON.s
     const best = url.pathname === "/small" ? 480 : 1080;
     print(args, "before_dl", {
       id: "fakeId123",
-      title: "Test Song: “Quotes” / Slashes",
+      title: url.pathname === "/japanese" ? "夜".repeat(100) : "Test Song: “Quotes” / Slashes",
       chapters: url.pathname === "/chapters" ? CHAPTERS : null,
       height: part.ext === "webm" ? Math.min(asked, best) : null,
     });

@@ -71,6 +71,24 @@ test("refuses a damaged download and leaves nothing behind", async () => {
   assert.deepEqual(leftovers(), []);
 });
 
+test("a full disk is said to be one, at once, and the next try starts afresh", async (t) => {
+  if (!fs.existsSync("/dev/full")) return t.skip("no /dev/full here");
+  fs.mkdirSync(path.dirname(modelPath()), { recursive: true });
+  fs.symlinkSync("/dev/full", `${modelPath()}.part`); // every write fails, as on a full disk
+  const file = createModelFile({ userData, fetch: fakeFetch(), source });
+  const download = () =>
+    Promise.race([
+      file.download(() => {}, new AbortController().signal),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("still waiting")), 3000).unref()),
+    ]);
+  await assert.rejects(
+    download(),
+    (error) => error instanceof ModelFileError && /no space left on the disk/i.test(error.message),
+  );
+  await download();
+  assert.equal(file.status().ready, true);
+});
+
 test("explains an HTTP error", async () => {
   const file = createModelFile({ userData, fetch: fakeFetch(BYTES, 404), source });
   await assert.rejects(

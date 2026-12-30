@@ -121,6 +121,15 @@ describe("explainFailure", () => {
     );
   });
 
+  test("no space left, however the system words it", () => {
+    for (const reason of [
+      "unable to write data: [Errno 28] No space left on device",
+      "unable to open for writing: [WinError 112] There is not enough space on the disk: 'C:\\\\x.part'",
+      "[Errno 122] Disk quota exceeded",
+    ])
+      assert.match(explain(`ERROR: ${reason}`), /^There's no space left on the disk\./, reason);
+  });
+
   test("no ERROR line", () => {
     assert.equal(explainFailure(["WARNING: something"]), "The download failed.");
   });
@@ -132,6 +141,31 @@ describe("fileNameFor", () => {
     assert.equal(fileNameFor("tab\there\u0007", "x1", "mp4"), "tab here [x1].mp4");
     assert.equal(fileNameFor("   ", "x1", "m4a"), "Download [x1].m4a");
     assert.equal(fileNameFor("a".repeat(300), "x1", "m4a").length, 150 + " [x1].m4a".length);
+  });
+
+  test("a long title fits what every system allows, cut at a whole character", () => {
+    // Linux: 255 bytes, with what's added while saving (a project's: 31).
+    const name = (title) => {
+      const made = fileNameFor(title, "dQw4w9WgXcQ", "m4a");
+      assert.ok(Buffer.byteLength(made) <= 255 - 31, `${Buffer.byteLength(made)} bytes`);
+      assert.ok(made.endsWith(" [dQw4w9WgXcQ].m4a"));
+      assert.ok(made.isWellFormed());
+      return made.slice(0, -" [dQw4w9WgXcQ].m4a".length);
+    };
+    assert.equal(name("あ".repeat(30)), "あ".repeat(30));
+    assert.match(name("あ".repeat(90)), /^あ{60,}$/);
+    assert.match(name("Ж".repeat(130)), /^Ж{95,}$/);
+    assert.match(name("कि".repeat(60)), /^(कि){30,}$/, "a vowel sign stays with its letter");
+    assert.equal(name("a".repeat(149) + "🎹"), "a".repeat(149));
+    assert.match(name("👩‍🎤".repeat(40)), /^(👩‍🎤){15,}$/u);
+    assert.equal(name("half \ud83c an emoji"), "half an emoji");
+    assert.equal(name(`${"a".repeat(149)} b`), "a".repeat(149));
+  });
+
+  test("a name Windows keeps for itself, with a dot after it, loses the dot", () => {
+    assert.equal(fileNameFor("CON. Live", "x1", "m4a"), "CON Live [x1].m4a");
+    assert.equal(fileNameFor("aux.", "x1", "m4a"), "aux [x1].m4a");
+    assert.equal(fileNameFor("Contra. Live", "x1", "m4a"), "Contra. Live [x1].m4a");
   });
 
   test("the id can't name a folder", () => {
@@ -170,6 +204,7 @@ describe("a download whose link means harm", { skip: process.platform === "win32
 const fs = require("fs");
 const { print } = require(${JSON.stringify(require.resolve("../yt-dlp-print.cjs"))});
 const args = process.argv.slice(2);
+fs.writeFileSync(${JSON.stringify(path.join(folder, "args.json"))}, JSON.stringify(args));
 const { source, filepath, ...info } = JSON.parse(fs.readFileSync(${JSON.stringify(sayFile)}, "utf8"));
 const target = args[args.indexOf("-o") + 1].replace("%(format_id)s", "140").replace("%(ext)s", "m4a");
 print(args, "before_dl", info);
@@ -258,5 +293,22 @@ print(args, "after_move", { filepath: filepath ?? target });
     const { result, title } = await download({ source: await song("song.m4a", 1), title: 'Für "Elise" – Łódź 🎹' });
     assert.equal(title, 'Für "Elise" – Łódź 🎹');
     assert.equal(path.basename(result.file), "Für Elise – Łódź 🎹 [abc123].m4a");
+    // Its error messages too, on Windows, where it would use the system's own characters.
+    const args = JSON.parse(fs.readFileSync(path.join(folder, "args.json"), "utf8"));
+    assert.equal(args[args.indexOf("--encoding") + 1], "utf-8");
+  });
+
+  test("a temporary folder that can't be made fails that download only", async () => {
+    const downloader = createDownloader({ binDir: folder, saveDir, ytDlp });
+    const start = () => downloader.download("https://x.test/song", "audio", () => {});
+    const { TMPDIR } = process.env;
+    process.env.TMPDIR = path.join(folder, "nowhere");
+    try {
+      await assert.rejects(start(), /ENOENT/);
+      await assert.rejects(start(), /ENOENT/, "not “A download is already running”");
+    } finally {
+      if (TMPDIR === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = TMPDIR;
+    }
   });
 });

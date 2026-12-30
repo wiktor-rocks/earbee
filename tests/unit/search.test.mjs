@@ -151,6 +151,7 @@ describe("the downloader's search (fake yt-dlp)", () => {
     assert.deepEqual(args.slice(-2), ["--", `ytsearch${PAGE_SIZE}:some words`]);
     assert.equal(args[args.indexOf("--playlist-items") + 1], `1:${PAGE_SIZE}`);
     assert.ok(args.includes("--flat-playlist"));
+    assert.equal(args[args.indexOf("--encoding") + 1], "utf-8");
 
     const second = await downloader.search("some words", "youtube", 2, () => {});
     assert.deepEqual(

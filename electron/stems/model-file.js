@@ -3,7 +3,8 @@
 // isn't in the app or in git; it's an asset of a release in the EarBee
 // organisation's models repository (github.com/EarBee/models, which also
 // says its licence), downloaded into <userData>/models and checked against
-// the size and SHA-256 below, as yt-dlp is (downloader.js).
+// the size and SHA-256 below, as yt-dlp is
+// (downloader.js; fetch-file.js fetches both).
 //
 //   createModelFile({ userData, devCopy?, fetch?, source? })
 //     status()                → { ready, bytes }  ready: the file is there
@@ -15,9 +16,9 @@
 // Running from the source (not packaged), a copy in models/ (exported
 // there by the script) is used as it is, without the check: re-exporting
 // can change its bytes. `source` ({ url, bytes, sha256 }) is for the tests.
-const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { fetchFile, diskProblem, HttpError } = require("../fetch-file.js");
 
 const NAME = "htdemucs-6s.onnx";
 // When the model changes, upload it to a new release of EarBee/models and
@@ -27,7 +28,6 @@ const SOURCE = {
   bytes: 115_952_475,
   sha256: "d884b1c84c89a2eecd8c26ec7e606a8419fecb1cb97bf4b6b8639a696dc11e30",
 };
-const STALL_MS = 30_000; // give up after this long without data
 
 // A failure whose message is written for the user.
 class ModelFileError extends Error {}
@@ -57,41 +57,26 @@ function createModelFile({ userData, devCopy = null, fetch = globalThis.fetch, s
   }
 
   async function fetchModel(onProgress, signal) {
-    const stalled = new AbortController();
-    let stallTimer = setTimeout(() => stalled.abort(), STALL_MS);
-    const abort = AbortSignal.any([signal, stalled.signal]);
     const partial = `${downloaded}.part`;
-    let out = null;
     try {
-      const response = await fetch(source.url, { signal: abort });
-      if (!response.ok) throw new ModelFileError(`Couldn't download the stem model (HTTP ${response.status}).`);
-      fs.mkdirSync(folder, { recursive: true });
-      out = fs.createWriteStream(partial);
-      const hash = crypto.createHash("sha256");
-      let received = 0;
-      for await (const chunk of response.body) {
-        clearTimeout(stallTimer);
-        stallTimer = setTimeout(() => stalled.abort(), STALL_MS);
-        hash.update(chunk);
-        received += chunk.length;
-        if (!out.write(chunk)) await new Promise((resolve) => out.once("drain", () => resolve(undefined)));
-        onProgress(Math.min(1, received / source.bytes));
-      }
-      await new Promise((resolve, reject) =>
-        out.end((/** @type {any} */ error) => (error ? reject(error) : resolve(undefined))),
-      );
-      if (received !== source.bytes || hash.digest("hex") !== source.sha256) {
+      const { bytes, sha256 } = await fetchFile({
+        fetch,
+        url: source.url,
+        file: partial,
+        signal,
+        onBytes: (received) => onProgress(Math.min(1, received / source.bytes)),
+      });
+      if (bytes !== source.bytes || sha256 !== source.sha256)
         throw new ModelFileError("The downloaded stem model was damaged. Try again.");
-      }
       fs.renameSync(partial, downloaded);
     } catch (error) {
-      out?.destroy();
       fs.rmSync(partial, { force: true });
       if (signal.aborted) throw Object.assign(new ModelFileError("Canceled."), { canceled: true });
       if (error instanceof ModelFileError) throw error;
-      throw new ModelFileError("Couldn't download the stem model. Check your internet connection.", { cause: error });
-    } finally {
-      clearTimeout(stallTimer);
+      if (error instanceof HttpError)
+        throw new ModelFileError(`Couldn't download the stem model (HTTP ${error.status}).`);
+      const reason = diskProblem(error) ?? "Check your internet connection.";
+      throw new ModelFileError(`Couldn't download the stem model. ${reason}`, { cause: error });
     }
   }
 

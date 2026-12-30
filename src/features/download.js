@@ -59,7 +59,7 @@ const bridge = /** @type {DownloadBridge | undefined} */ (/** @type {any} */ (wi
 function describeDownload({ stage, part = 1, parts = 1, fraction, eta }, kind = "audio") {
   const percent = fraction == null ? "" : ` ${Math.floor(fraction * 100)} %`;
   if (stage === "setup") return `Setting up the downloader (first time only)…${percent}`;
-  if (stage === "update") return "Updating the downloader…";
+  if (stage === "update") return `Updating the downloader…${percent}`;
   if (stage === "join") return kind === "video" ? "Joining picture and sound…" : "Saving…";
   const what = parts === 1 ? "Downloading" : part === 1 ? "Downloading the picture" : "Downloading the sound";
   return `${what}…${percent}${eta ? ` · ${formatEta(eta)} left` : ""}`;

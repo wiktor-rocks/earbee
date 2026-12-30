@@ -47,6 +47,11 @@ describe("createMediaFiles", () => {
     assert.notEqual(media.share(file), url, "a new token each time");
   });
 
+  test("half an emoji in a name (a file cut short, a project's media) is no obstacle", async () => {
+    const odd = media.share(file, { name: "Song \ud83c.m4a" });
+    assert.equal((await get(odd)).status, 200);
+  });
+
   test("the whole file, or a range of it", async () => {
     const whole = await get(url);
     assert.equal(whole.status, 200);

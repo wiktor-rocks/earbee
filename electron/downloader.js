@@ -5,8 +5,10 @@
 //
 //   yt-dlp    Does the downloading. Fetched from its GitHub releases on first
 //             use into <userData>/bin, checked against the release's SHA-256
-//             list, and updated (`yt-dlp -U`) at most once a day, because
-//             YouTube changes often and old copies stop working. For YouTube
+//             list, and compared with the newest release's at most once a
+//             day (update), because YouTube changes often and old copies
+//             stop working. A newer one is fetched the same way; the search
+//             or download waits a minute for it at most. For YouTube
 //             it needs a JavaScript runtime: Electron's own binary, run as
 //             Node (ELECTRON_RUN_AS_NODE). So the packaged app keeps the
 //             runAsNode fuse on (package.json, build.electronFuses).
@@ -40,11 +42,14 @@ const path = require("path");
 const searchSources = require("../src/search/sources.js");
 const { VIDEO_HEIGHTS } = require("../src/prefs/index.js");
 const { singleFileFormats } = require("../src/core/media.js");
+const { fetchFile, diskProblem, HttpError, NO_SPACE, STALL_MS } = require("./fetch-file.js");
 
 const RELEASES = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
 const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
+const RETRY_UPDATE_MS = 60 * 60 * 1000; // after a check that failed
+const UPDATE_WAIT_MS = 60_000; // how long a search or download waits for an update
+const PLACE_ATTEMPTS = 5; // tries at putting a new yt-dlp in place (see putInPlace)
 const STALE_WORK_MS = 24 * 60 * 60 * 1000; // a work folder this old was left behind
-const STALL_MS = 30_000; // give up on GitHub after this long without data
 const START_ATTEMPTS = 5; // tries at starting yt-dlp while its file is busy (see run)
 
 // yt-dlp format selectors: "a/b" means a, else b; "x,y" downloads both.
@@ -65,6 +70,19 @@ const PARTS = { audio: 1, video: 2 };
 const MAX_THUMBNAIL_BYTES = 300 * 1024;
 const THUMBNAIL_TIMEOUT_MS = 10_000;
 const THUMBNAILS_AT_ONCE = 4;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A file's SHA-256, or null if it can't be read. @param {string} file @returns {Promise<string | null>} */
+async function sumOf(file) {
+  const hash = crypto.createHash("sha256");
+  try {
+    for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  } catch {
+    return null;
+  }
+  return hash.digest("hex");
+}
 
 // A failure whose message is written for the user.
 class DownloadError extends Error {}
@@ -105,6 +123,11 @@ function explainFailure(stderrLines) {
   const line = [...stderrLines].reverse().find((text) => text.startsWith("ERROR:"));
   if (!line) return "The download failed.";
   const message = line.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]+:\s)?/, "");
+  // yt-dlp's own words, or the system's (28: Linux and macOS, 112: Windows).
+  if (
+    /No space left on device|not enough space on the disk|Disk quota exceeded|Errno 28\b|WinError 112\b/i.test(message)
+  )
+    return NO_SPACE;
   // Linux, Windows and macOS word "no network" differently.
   const offline =
     /name resolution|getaddrinfo|Name or service not known|nodename nor servname|Failed to resolve|Network is unreachable|timed out/i;
@@ -161,7 +184,29 @@ function parsePrinted(text) {
 }
 
 const MAX_ID_LENGTH = 64;
-// A file name made from the video's title, safe on every system. The id
+const MAX_TITLE_LENGTH = 150;
+// Linux allows a name of 255 bytes, where a Japanese letter takes 3 and an
+// emoji 4 or more. The rest is for what's added to the name while saving:
+// ".part" here, and ".ebee.<pid>-<time>.tmp" for a project named after the
+// song (project-files.js).
+const MAX_NAME_BYTES = 220;
+const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// `text`, cut to `length` and `bytes` (as UTF-8) at a whole character: not
+// inside an emoji, or between a letter and its accents.
+function cutText(text, length, bytes) {
+  let end = 0;
+  for (const { segment, index } of characters.segment(text)) {
+    bytes -= Buffer.byteLength(segment);
+    if (bytes < 0 || index + segment.length > length) break;
+    end = index + segment.length;
+  }
+  return text.slice(0, end).trimEnd();
+}
+
+// A file name made from the video's title, safe on every system: no
+// characters a system refuses, not too long, and not one Windows keeps for
+// itself ("CON.", whatever follows the dot). The id
 // is yt-dlp's: a YouTube id is letters, digits, - and _, but for another
 // site it can come from the link itself, so anything else becomes _ (no
 // folder, no ..), and a long one is cut. Such an id ends in a hash of the
@@ -169,16 +214,17 @@ const MAX_ID_LENGTH = 64;
 // download would replace the first.
 function fileNameFor(title, id, extension) {
   const clean = String(title)
-    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
+    .replace(/[\\/:*?"<>|\p{Cc}\p{Cs}]+/gu, " ") // (Cs: half an emoji)
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 150);
+    .replace(/^(con|prn|aux|nul|com\d|lpt\d)\s?\.\s?/i, "$1 ");
   let safeId = String(id).replace(/[^A-Za-z0-9_-]/g, "_");
   if (safeId !== String(id) || safeId.length > MAX_ID_LENGTH) {
     const hash = crypto.createHash("sha256").update(String(id)).digest("hex").slice(0, 8);
     safeId = `${safeId.slice(0, MAX_ID_LENGTH - hash.length - 1)}-${hash}`;
   }
-  return `${clean || "Download"} [${safeId}].${extension}`;
+  const rest = ` [${safeId}].${extension}`;
+  return (cutText(clean, MAX_TITLE_LENGTH, MAX_NAME_BYTES - Buffer.byteLength(rest)) || "Download") + rest;
 }
 
 // Removes work folders older than a day: left behind when the app was
@@ -220,11 +266,24 @@ function removeWorkFolder(work) {
  * @param {string} [options.ytDlp]     A yt-dlp to use as is (no setup or updates); the tests pass a fake.
  * @param {string} [options.jsRuntime] The Node-compatible runtime yt-dlp uses (default: this Electron).
  * @param {typeof globalThis.fetch} [options.fetch]
+ * @param {number} [options.updateWaitMs] How long to wait for yt-dlp's update before going on without it (the tests: less).
+ * @param {number} [options.stallMs] When to give up on GitHub, without data (the tests: less).
  */
-function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.execPath, fetch = globalThis.fetch }) {
+function createDownloader({
+  binDir,
+  saveDir,
+  prefs,
+  ytDlp,
+  jsRuntime = process.execPath,
+  fetch = globalThis.fetch,
+  updateWaitMs = UPDATE_WAIT_MS,
+  stallMs = STALL_MS,
+}) {
   const managed = !ytDlp;
   const asset = releaseAsset();
   const binary = ytDlp ?? (asset && path.join(binDir, asset.endsWith(".exe") ? "yt-dlp.exe" : "yt-dlp"));
+  const fresh = `${binary}.new`; // a newer one, fetched and checked, to be put in its place
+  let running = 0; // how many yt-dlp are running
   const updateStamp = path.join(binDir, "yt-dlp-checked");
   let current = null; // the running download: { child, canceled, abort }
 
@@ -232,65 +291,69 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
 
   /* ---------- yt-dlp itself ---------- */
 
-  async function fetchYtDlp(job, onProgress) {
-    const sums = await (await fetchOk(job, RELEASES + "SHA2-256SUMS")).text();
+  // The newest yt-dlp's SHA-256, from its release's list (a small file).
+  async function newestSum(job) {
+    let sums;
+    try {
+      const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(stallMs)]);
+      const response = await fetch(RELEASES + "SHA2-256SUMS", { signal });
+      if (!response.ok) throw new HttpError(response.status);
+      sums = await response.text();
+    } catch (error) {
+      throw fetchFailure(job, error);
+    }
     const expected = sums
       .split("\n")
       .map((line) => line.trim().split(/\s+/))
       .find(([, name]) => name === asset)?.[0];
     if (!expected) throw new DownloadError(`The downloader isn't available for this system (${asset}).`);
-
-    // Canceled, or stalled: no data for STALL_MS.
-    const stalled = new AbortController();
-    let stallTimer = setTimeout(() => stalled.abort(), STALL_MS);
-    const response = await fetchOk(job, RELEASES + asset, stalled.signal);
-    const total = Number(response.headers.get("content-length")) || 0;
-    const hash = crypto.createHash("sha256");
-    const partial = `${binary}.part`;
-    fs.mkdirSync(binDir, { recursive: true });
-    const out = fs.createWriteStream(partial);
-    let received = 0;
-    try {
-      for await (const chunk of response.body) {
-        clearTimeout(stallTimer);
-        stallTimer = setTimeout(() => stalled.abort(), STALL_MS);
-        hash.update(chunk);
-        received += chunk.length;
-        if (!out.write(chunk)) await new Promise((resolve) => out.once("drain", () => resolve(undefined)));
-        onProgress({ stage: "setup", fraction: total ? received / total : null });
-      }
-      await new Promise((resolve, reject) =>
-        out.end((/** @type {any} */ error) => (error ? reject(error) : resolve(undefined))),
-      );
-      if (hash.digest("hex") !== expected) throw new DownloadError("The downloaded yt-dlp was damaged. Try again.");
-      fs.chmodSync(partial, 0o755);
-      fs.renameSync(partial, binary);
-      fs.writeFileSync(updateStamp, "");
-    } catch (error) {
-      out.destroy();
-      fs.rmSync(partial, { force: true });
-      throw fetchFailure(job, error);
-    } finally {
-      clearTimeout(stallTimer);
-    }
+    return expected;
   }
 
-  // Fetches from GitHub; canceling the job or `stalled` aborts it.
-  async function fetchOk(job, url, stalled = AbortSignal.timeout(STALL_MS)) {
-    let response;
+  // Fetches the newest yt-dlp, checked, into `fresh`.
+  async function fetchYtDlp(job, expected, onFraction) {
+    const partial = `${binary}.part`;
     try {
-      response = await fetch(url, { signal: AbortSignal.any([job.abort.signal, stalled]) });
+      const { sha256 } = await fetchFile({
+        fetch,
+        url: RELEASES + asset,
+        file: partial,
+        signal: job.abort.signal,
+        stallMs,
+        onBytes: (received, total) => onFraction(total ? received / total : null),
+      });
+      if (sha256 !== expected) throw new DownloadError("The downloaded yt-dlp was damaged. Try again.");
+      fs.chmodSync(partial, 0o755);
+      fs.renameSync(partial, fresh);
     } catch (error) {
+      fs.rmSync(partial, { force: true });
       throw fetchFailure(job, error);
     }
-    if (!response.ok) throw new DownloadError(`Couldn't download yt-dlp (HTTP ${response.status}).`);
-    return response;
   }
 
   function fetchFailure(job, error) {
     if (job.canceled) return new DownloadCanceled();
     if (error instanceof DownloadError) return error;
-    return new DownloadError("Couldn't download yt-dlp. Check your internet connection.", { cause: error });
+    if (error instanceof HttpError) return new DownloadError(`Couldn't download yt-dlp (HTTP ${error.status}).`);
+    const reason = diskProblem(error) ?? "Check your internet connection.";
+    return new DownloadError(`Couldn't download yt-dlp. ${reason}`, { cause: error });
+  }
+
+  // Puts a fetched yt-dlp (`fresh`) in the place of the one in use, unless
+  // one is running: Windows can't replace a running program, and yt-dlp
+  // may still read from its own file. Then it waits for the next search or
+  // download. A new .exe can be held for a moment by a virus scanner, so
+  // it's tried a few times.
+  async function putInPlace() {
+    for (let attempt = 1; !running && fs.existsSync(fresh); attempt++) {
+      try {
+        fs.renameSync(fresh, binary);
+        return;
+      } catch (error) {
+        if (attempt === PLACE_ATTEMPTS) return console.warn("Couldn't put the new yt-dlp in place:", error);
+      }
+      await sleep(attempt * 100);
+    }
   }
 
   // Makes sure yt-dlp is there and reasonably fresh. A search and a
@@ -320,24 +383,65 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
     if (!managed) return;
     if (!asset)
       throw new DownloadError(`Downloading isn't supported on this system (${process.platform} ${process.arch}).`);
+    if (!fs.existsSync(binary)) await updating; // (removed while a new one is on its way)
+    await putInPlace();
     if (!fs.existsSync(binary)) {
       onProgress({ stage: "setup", fraction: 0 });
-      await fetchYtDlp(job, onProgress);
+      await fetchYtDlp(job, await newestSum(job), (fraction) => onProgress({ stage: "setup", fraction }));
+      await putInPlace();
+      if (!fs.existsSync(binary)) throw new DownloadError("Couldn't put the downloader in its place. Try again.");
+      checkAgainIn(UPDATE_EVERY_MS);
       return;
     }
-    const checked = fs.statSync(updateStamp, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-    if (Date.now() - checked < UPDATE_EVERY_MS) return;
+    if (updating || !timeToCheck()) return;
     onProgress({ stage: "update" });
-    // A failed update (offline, GitHub down) keeps the copy we have.
-    const { code } = await run(job, ["--update"], () => {}, 60_000);
-    if (code !== 0) console.warn("yt-dlp update failed; using the installed copy.");
-    fs.writeFileSync(updateStamp, "");
+    updating = update(job, onProgress).finally(() => (updating = null));
+    // A slow one goes on by itself, while the installed copy is used.
+    let timer;
+    await Promise.race([updating, new Promise((resolve) => (timer = setTimeout(resolve, updateWaitMs)))]);
+    clearTimeout(timer);
+  }
+
+  // Fetches a newer yt-dlp, if there is one. EarBee does it, not `yt-dlp
+  // --update`: that says nothing until it's done, so a slow connection
+  // can't be told from a dead one. A failure (offline, GitHub down, a full
+  // disk) keeps the copy there is, and it's tried again sooner.
+  let updating = null; // the update being fetched; it never fails
+  async function update(job, onProgress) {
+    try {
+      const newest = await newestSum(job);
+      if ((await sumOf(binary)) !== newest && (await sumOf(fresh)) !== newest)
+        await fetchYtDlp(job, newest, (fraction) => onProgress({ stage: "update", fraction }));
+      await putInPlace();
+      checkAgainIn(UPDATE_EVERY_MS);
+    } catch (error) {
+      console.warn("yt-dlp's update failed; using the installed copy:", error);
+      checkAgainIn(RETRY_UPDATE_MS);
+    }
+  }
+
+  // The stamp's time says when yt-dlp was last checked; for a check sooner
+  // than a day from now, it's set as much earlier.
+  /** @param {number} ms */
+  function checkAgainIn(ms) {
+    try {
+      const at = new Date(Date.now() + ms - UPDATE_EVERY_MS);
+      fs.writeFileSync(updateStamp, "");
+      fs.utimesSync(updateStamp, at, at);
+    } catch (error) {
+      console.warn("Couldn't note when yt-dlp was checked:", error);
+    }
+  }
+  function timeToCheck() {
+    const age = Date.now() - (fs.statSync(updateStamp, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+    return age < -UPDATE_EVERY_MS || age >= UPDATE_EVERY_MS; // (a stamp from the future: the clock was wrong)
   }
 
   /* ---------- Running yt-dlp ---------- */
 
   // Runs yt-dlp for `job` (whose cancel kills it), calling onLine for each
-  // line it prints to stdout.
+  // line it prints to stdout. (It's asked to print in UTF-8, --encoding: on
+  // Windows it would use the system's own character set.)
   //
   // Starting it can fail with ETXTBSY ("text file busy") just after the
   // setup wrote it: on Linux, a process started elsewhere at that moment
@@ -352,7 +456,7 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
       } catch (error) {
         if (error?.code !== "ETXTBSY" || attempt === START_ATTEMPTS || job.canceled) throw error;
       }
-      await new Promise((resolve) => setTimeout(resolve, attempt * 50));
+      await sleep(attempt * 50);
     }
   }
 
@@ -363,6 +467,7 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
       detached: process.platform !== "win32", // own process group, so cancel stops all of it
     });
     job.child = child;
+    running++;
     const stderr = [];
     let stdoutRest = "";
     let stderrRest = "";
@@ -382,6 +487,7 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
         stderr.push(`ERROR: ${error.message}`);
       });
       child.on("close", (code) => {
+        running--;
         clearTimeout(timer);
         if (stdoutRest) onLine(stdoutRest);
         if (stderrRest) stderr.push(stderrRest);
@@ -489,6 +595,8 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
       job,
       [
         "--ignore-config",
+        "--encoding",
+        "utf-8",
         "--no-playlist",
         "--playlist-items",
         "1",
@@ -582,8 +690,9 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
     const link = checkUrl(url);
     const job = { child: null, canceled: false, abort: new AbortController() };
     current = job;
-    let work = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-download-"));
+    let work = null;
     try {
+      work = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-download-"));
       await prepare(job, onProgress);
       if (job.canceled) throw new DownloadCanceled();
 
@@ -607,7 +716,7 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
       return { file: target, replaced, chapters, height };
     } finally {
       current = null;
-      removeWorkFolder(work);
+      if (work) removeWorkFolder(work);
     }
   }
 
@@ -646,6 +755,8 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
         job,
         [
           "--ignore-config",
+          "--encoding",
+          "utf-8",
           "--flat-playlist",
           "--dump-json",
           "--playlist-items",
@@ -740,7 +851,10 @@ function handleDownloads(ipcMain, { share, openExternal, onDownloaded = () => {}
       return {
         ok: false,
         canceled: error instanceof DownloadCanceled,
-        error: error instanceof DownloadError ? error.message : `The download failed: ${error?.message ?? error}`,
+        error:
+          error instanceof DownloadError
+            ? error.message
+            : (diskProblem(error) ?? `The download failed: ${error?.message ?? error}`),
       };
     }
   });

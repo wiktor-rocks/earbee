@@ -100,6 +100,7 @@ electron/          The main process (CommonJS, Node)
   prefs-store.js     keeps the settings (prefs.json): checks, saves, the folder
                      picker; the colour theme, applied before the page shows
   downloader.js      downloading links, and searching by keywords, with yt-dlp
+  fetch-file.js      fetches yt-dlp and the stem model onto the disk; words for a full disk
   media-files.js     serves downloaded files (or a slice of one) to the page by private URL
   project-files.js   reads and writes project files (.ebee); the close guard
   session-store.js   keeps the last session as you go (last-session/), to offer it back

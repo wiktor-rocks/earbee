@@ -427,6 +427,15 @@ module.exports = async function (h) {
     check("a one-off 403 is retried and succeeds", !u.error && u.file.endsWith(".m4a"), JSON.stringify(u));
     // A video with less than the quality chosen (1080p) says what it got.
     await h.clearToasts();
+    await download("https://fake.test/japanese", "audio");
+    await waitIdle();
+    u = await ui();
+    check(
+      "a title too long for the disk (100 Japanese letters) is saved under a shorter name, and opens",
+      /^夜{50,} \[fakeId123\]\.m4a$/.test(u.file) && savedFiles().includes(u.file) && !u.error,
+      JSON.stringify(u),
+    );
+    for (const name of savedFiles()) if (name.startsWith("夜")) fs.rmSync(path.join(DOWNLOADS, name)); // (the checks below list the folder)
     await download("https://fake.test/small", "video");
     await waitIdle();
     check(

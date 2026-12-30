@@ -4,7 +4,7 @@ EarBee is an Electron app for transcribing music. You open a song or a video, sl
 
 **Files**
 
-- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `page-guard.js` (what the page may do), `app-menu.js` (a Mac's menu bar), `system.js` and `preload.js` (the page's bridge to them).
+- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `fetch-file.js` (fetching it and the stem model), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `page-guard.js` (what the page may do), `app-menu.js` (a Mac's menu bar), `system.js` and `preload.js` (the page's bridge to them).
 - `src/`: the page, as ES modules in layers. `core/`, `themes/`, `search/` → `prefs/`, `marks/`, `project/` → `config.js` → `audio/`, `video/`, `waveform.js`, `timeline.js` → `context.js` → `ui/` → `features/` → `app.js`.
 - `index.html` and `style.css`: the page and its look.
 - `assets/`: the logo and icons; `scripts/make-images.py` makes them from the source image.
@@ -42,6 +42,24 @@ The architecture overview, the file map and a list of where to make common chang
 | `tests/run.cjs` (one sequence)           | `tests/run.cjs` + `tests/e2e/`                                                           |
 
 ---
+
+## 2026-12-31: Downloads: long titles, a full disk, updates on a slow connection, accents in errors on Windows
+
+- **What:**
+  1. A song with a long title in Japanese, Chinese, Hindi or Cyrillic is saved, under a shorter name. On Linux it failed at the very end of the download. So did a title cut in the middle of an emoji.
+  2. When the disk is full while the downloader or the stem model is being fetched, EarBee says so, and the next try starts afresh. Before, an error window came up, and every search, download or separation waited until a restart. A full disk during the download itself is said in plain words too.
+  3. The downloader (yt-dlp) updates itself on a slow connection too, with a percentage. A search or a download waits for it for a minute at most, then goes on with the version there is, and the new one is used from the next time. An update that failed is tried again after an hour, not a day.
+  4. On Windows, letters with accents in the downloader's error messages should no longer come out garbled.
+- **Why:** findings of the full code review of `dev`. They're in 0.4.1 too. The update was stopped after 60 seconds and counted as done, so on a slow connection it never came, and YouTube would have stopped working in time.
+- **How:**
+  - Both files are fetched by `fetchFile`, with `stream.pipeline`: when the disk fails, all of it ends. `diskProblem` has the words for a disk error; a folder that can't be written is named.
+  - EarBee fetches the update itself instead of running `yt-dlp --update`, which says nothing until it's done. Once a day it compares the installed file's SHA-256 with the release's list, and fetches the new one only if they differ. This also stops the update from reading the user's own yt-dlp settings.
+  - The new yt-dlp waits beside the old one (`yt-dlp.new`) while one is running: Windows can't replace a running program.
+  - A name is at most 150 characters and 220 bytes, cut at a whole character (`Intl.Segmenter`). Linux allows 255 bytes; the rest is for what's added while saving. "CON." and the like, which Windows keeps for itself, lose the dot.
+  - yt-dlp prints in UTF-8 (`--encoding utf-8`), whatever the system uses.
+  - A temporary folder that can't be made no longer leaves "A download is already running" behind.
+- **Where:** `electron/fetch-file.js` (new), `electron/downloader.js` (`setUp`, `update`, `fetchYtDlp`, `putInPlace`, `fileNameFor`, `cutText`, `explainFailure`), `electron/stems/model-file.js`, `electron/media-files.js` (`share`), `src/features/download.js` (`describeDownload`); tests in `tests/unit/` (`yt-dlp-setup`, new; `downloader`, `search`, `stems-model-file`, `media-files`), `tests/e2e/09-downloads.cjs`.
+- **Verified by:** the new tests, which failed on the old code first (a full disk is `/dev/full`; a slow, dead or damaged update comes from a stand-in GitHub). The real one too, in a temporary folder: a first setup, 2026.11.23 updated to 2026.12.12, also in the background, a search, and an error with accents. `npm run check`; 779 unit, topics 03, 09 and 21 (208 e2e), 48 smoke. Not checked: Windows, a Mac, a really full disk or slow connection.
 
 ## 2026-12-30: Fixes from a code review: choosing your own keys, Arabic keyboards, "&" in a Mac's menu, links that don't open
 
