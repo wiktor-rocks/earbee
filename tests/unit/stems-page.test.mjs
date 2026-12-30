@@ -54,6 +54,7 @@ window.earbee = {
     model: async () => ({ ready: true, bytes: 1e8, supported: true }),
     download: async () => ({ ok: true }),
     async start() {
+      if (startError) return { ok: false, error: startError };
       const event = Object.assign(new Event("message"), {});
       const port = { close() {} };
       for (const [key, value] of Object.entries({ source: window, data: "earbee:stems-port", ports: [port] }))
@@ -70,6 +71,7 @@ window.earbee = {
   },
 };
 let memory = 64e9;
+let startError = ""; // why the stem process can't be started
 const processStops = (error) => [...stopped].forEach((listener) => listener({ error }));
 
 // The workers: what each is sent goes to behave(worker, message).
@@ -101,7 +103,19 @@ globalThis.Worker = /** @type {any} */ (
 const { player } = await import(`${SRC}context.js`);
 const { CONFIG } = await import(`${SRC}config.js`);
 const nothing = async () => {};
-player.engine = { loadStems: nothing, writeStems: nothing, setStemGains() {}, dropStems() {} };
+let playerLoads = 0; // how often the player's stems were replaced
+/** @type {any[] | null} */
+let gains = null; // the player's stems' gains; new stems start with none set, as the stretcher does
+player.engine = {
+  async loadStems() {
+    await sleep(1);
+    playerLoads++;
+    gains = null;
+  },
+  writeStems: nothing,
+  setStemGains: (each) => (gains = each),
+  dropStems() {},
+};
 player.transport = { loop: null, position: 0, on() {} };
 player.waveform = { setStemsCovered() {} };
 const stems = await import(`${SRC}features/stems/index.js`);
@@ -140,7 +154,7 @@ globalThis.fetch = /** @type {any} */ (
 const PROJECT_BYTES = [1, 2, 3, 4, 5, 6];
 function openProject(options = {}) {
   project = { ready: null, fails: false, ...options };
-  stems.resetStems({ name: "song", url: "song" }, SONG);
+  stems.resetStems({ name: "song", url: "song" }, project.track ?? SONG);
   const audio = Object.fromEntries(IDS.map((id) => [id, { url: id, size: 1 }]));
   stemsSection.restore({
     version: 1,
@@ -167,6 +181,7 @@ beforeEach(() => {
   stems.resetStems(null);
   page.errors.length = 0;
   memory = 64e9;
+  startError = "";
   behave = () => {};
 });
 
@@ -272,6 +287,51 @@ test("stems that can't be read stop a save, until they can be, or are left out",
   assert.equal(await save(), null);
   assert.equal(part("stems-whole").hidden, false);
 });
+
+const kept = {
+  cancelled: async () => {
+    openProject();
+    await sleep();
+    press("small"); // Cancel
+  },
+  "that can't be decoded": async () => {
+    behave = (worker, message) => message.type === "load" && worker.say({ type: "error", message: "damaged" });
+    openProject();
+    await sleep();
+  },
+  "too big for the memory": async () => {
+    memory = 1;
+    openProject();
+    await sleep();
+    memory = 64e9;
+  },
+  "of another file": async () => {
+    openProject({ track: { duration: 3, sampleRate: RATE } });
+    await sleep();
+  },
+};
+for (const [which, open] of Object.entries(kept)) {
+  test(`stems ${which} can be left out, and the song separated again`, async () => {
+    await open();
+    assert.deepEqual(bytesOf(await save()), PROJECT_BYTES);
+    assert.equal(part("stems-leave").hidden, false);
+    const before = state();
+    press("stems-leave");
+    assert.notEqual(state(), before, "leaving them out is a change");
+    assert.equal(await save(), null);
+    assert.equal(part("stems-held").hidden, true);
+    assert.equal(part("stems-whole").hidden, false);
+    behave = (worker, message) => {
+      if (message.type !== "separate") return encodes(worker, message);
+      begins(worker);
+      piece(worker, COVERED);
+      finishes(worker);
+    };
+    press("stems-whole");
+    await sleep(20);
+    assert.deepEqual(bytesOf(await save()), ENCODED);
+  });
+}
 
 test("another file opened while they're read: they're not its stems", async () => {
   let go;
@@ -448,6 +508,99 @@ test("a crash that takes the copies: the stems play on, what was saved before st
   assert.deepEqual(message.covered, []);
   assert.deepEqual(bytesOf(await save()), ENCODED);
   assert.equal(part("stems-held").hidden, true);
+});
+
+// Stems up to 5 s saved, then the page's copy lost as more is separated.
+async function copyLost() {
+  await partlySeparated([[0, 500]]);
+  behave = (worker, message) => {
+    if (message.type !== "separate") return;
+    begins(worker);
+    piece(worker, [[0, 700]]);
+    worker.crash();
+  };
+  press("stems-whole");
+  await sleep(20);
+  assert.match(part("stems-held").textContent, /can't be saved/);
+}
+
+const endings = {
+  "Cancel while the song is read": async () => {
+    behave = (worker, { type }) =>
+      type === "separate" && worker.say({ type: "progress", stage: "decode", fraction: 0.5 });
+    press("stems-whole");
+    await sleep(20);
+    assert.equal(part("small").textContent, "Cancel");
+    press("small");
+  },
+  "Cancel before its first part is done": async () => {
+    behave = (worker, { type }) => {
+      if (type !== "separate") return;
+      begins(worker);
+      worker.say({ type: "piece", from: 0, stems: samples(), covered: [[0, 100]] });
+      worker.say({ type: "progress", stage: "separate", fraction: 0.1, part: 0.5, wanted: false });
+    };
+    press("stems-whole");
+    await sleep(20);
+    assert.equal(stems.stemsStage(), "separate");
+    assert.equal(part("small").textContent, "Cancel");
+    assert.deepEqual((await save()).covered, [[0, 500]], "a save meanwhile");
+    press("small");
+  },
+  "a start that fails": async () => {
+    startError = "no process";
+    press("stems-whole");
+    await sleep(20);
+  },
+  "an error before its first part is done": async () => {
+    behave = (worker, { type }) => {
+      if (type !== "separate") return;
+      begins(worker);
+      worker.say({ type: "piece", from: 0, stems: samples(), covered: [[0, 100]] });
+      finishes(worker, [[0, 100]], "bad_alloc");
+    };
+    press("stems-whole");
+    await sleep(20);
+    assert.match(page.errors.join(), /bad_alloc/);
+  },
+};
+for (const [how, ends] of Object.entries(endings)) {
+  test(`stems whose copy was lost, separated again: ${how} leaves them playing, and saved as they were`, async () => {
+    await copyLost();
+    const before = { found: stems.stemsFound(), state: state(), playerLoads };
+    await ends();
+    await sleep();
+    assert.equal(stems.stemsStage(), "ready");
+    assert.ok(stems.stemsFound() === before.found);
+    assert.equal(playerLoads, before.playerLoads, "the player still has them");
+    assert.equal(state(), before.state);
+    const saved = await save();
+    assert.deepEqual(saved.covered, [[0, 500]]);
+    assert.deepEqual(bytesOf(saved), ENCODED);
+    assert.match(part("stems-held").textContent, /can't be saved/);
+    assert.equal(part("stems-whole").hidden, false);
+  });
+}
+
+test("stems whose copy was lost, separated again in one go: the mix still counts", async () => {
+  await copyLost();
+  behave = (worker, message) => {
+    if (message.type !== "separate") return encodes(worker, message);
+    begins(worker);
+    piece(worker, COVERED);
+    finishes(worker);
+  };
+  press("stems-whole");
+  await sleep(30);
+  assert.equal(stems.stemsStage(), "ready");
+  assert.equal(stems.stemsFound().covered, COVERED);
+  assert.equal(gains?.length, IDS.length);
+});
+
+test("stems whose copy was lost: the loop alone isn't offered in place of more of the song", async () => {
+  await copyLost();
+  assert.equal(part("stems-whole").hidden, false);
+  assert.equal(part("stems-loop").hidden, true);
 });
 
 test("copies that couldn't be made, but came back, stop a save: it can be tried again", async () => {

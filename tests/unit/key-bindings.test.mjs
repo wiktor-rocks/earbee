@@ -270,6 +270,8 @@ describe("a press, recorded as the user's own key", () => {
 
   test("another alphabet at a letter's place: that place's letter", () => {
     assert.deepEqual(bindingFromPress(press("KeyM", "ь")), makeBinding("KeyM"));
+    assert.deepEqual(bindingFromPress(press("KeyB", "لا")), makeBinding("KeyB")); // Arabic: two letters
+    assert.deepEqual(bindingFromPress(press("KeyB", "ิ")), makeBinding("KeyB")); // Thai: a vowel sign
   });
 
   test("any other key: its place", () => {

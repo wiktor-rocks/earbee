@@ -144,8 +144,9 @@ let preparing = null;
 let mix = defaultMix(CONFIG.stems.list);
 // The separation or load going on: `stops` end its workers' waits (cancel);
 // `worker`, a separation's, to tell it where the loop moved, or to stop;
-// `onlyPart`, the loop alone's (fixed to its part).
-/** @type {{ cancelled: boolean, stops: Set<() => void>, worker?: Worker, onlyPart?: boolean } | null} */
+// `onlyPart`, the loop alone's (fixed to its part); `afresh`, while stems
+// whose copy was lost still play, until its first part takes their place.
+/** @type {{ cancelled: boolean, stops: Set<() => void>, worker?: Worker, onlyPart?: boolean, afresh?: boolean } | null} */
 let job = null;
 
 /**
@@ -342,8 +343,9 @@ const windowed = (/** @type {Stems | null} */ stems) => Boolean(stems) && stems.
 
 // Whether the page's copy of the stems is gone for good (a worker that had
 // it crashed): they still play, but can't be added to, nor saved beyond
-// what `audio` holds. Separating again starts afresh.
-const copiesLost = () => Boolean(found) && !copies && !job && !preparation;
+// what `audio` holds. Separating again starts afresh; until its first part
+// is done they play on, and are saved as they were.
+const copiesLost = () => Boolean(found) && !copies && (!job || Boolean(job.afresh)) && !preparation;
 
 // Forgets the stems found (for the loop alone's next part): the player
 // drops them, their copies go; the mix stays.
@@ -397,11 +399,13 @@ async function separate({ onlyLoop = false } = {}) {
   current.onlyPart = Boolean(part);
   // The loop alone over the loop alone's stems replaces them (below); the
   // whole song over them widens them first. Stems whose copy is lost can't
-  // be carried on from: they're replaced too.
-  const replacing = lost || (Boolean(part) && windowed(found));
+  // be carried on from: the new ones take their place once their first part
+  // is done (startAfresh), so nothing is lost if it doesn't get there.
+  current.afresh = lost;
+  const replacing = !lost && Boolean(part) && windowed(found);
   const widening = !part && !lost && windowed(found);
   // "Separate the rest", or the loop alone over the whole song's: an earlier run's stems play already.
-  const carryOn = Boolean(found) && !replacing;
+  const carryOn = Boolean(found) && !replacing && !lost;
   /** @type {AppError | null} */
   let stoppedEarly = null;
   try {
@@ -458,6 +462,33 @@ async function separate({ onlyLoop = false } = {}) {
     }
 
     let loaded = Promise.resolve();
+    // The player's stems (none of them there yet, or `pieces` of them).
+    const playerStems = ({ start, span, covered }, pieces = []) => {
+      const stems = IDS.map((id) => {
+        const channels = [new Int16Array(span), new Int16Array(span)];
+        for (const { from, stems } of pieces) channels.forEach((channel, c) => channel.set(stems[id][c], from - start));
+        return { scale: SCALE, channels };
+      });
+      return player.engine.loadStems(stems, covered, start);
+    };
+    // Afresh: the new stems' pieces, kept until their first part is done;
+    // then they take the old ones' place, all at once.
+    /** @type {{ from: number, stems: Samples }[]} */
+    let waiting = [];
+    const startAfresh = () => {
+      const stems = /** @type {Stems} */ (pending);
+      // (New stems start at full volume in the player: the mix again, once they're there.)
+      loaded = playerStems(stems, waiting).then(() => {
+        if (found === stems) applyMix();
+      });
+      waiting = [];
+      current.afresh = false;
+      found = null;
+      audio = null;
+      audioCovered = [];
+      audioWindow = { start: 0, span: 0 };
+      drawCovered();
+    };
     const result = await runWorker(running, {
       message: port.then((received) => [
         {
@@ -466,7 +497,7 @@ async function separate({ onlyLoop = false } = {}) {
           port: received,
           want: part ?? firstPart(),
           part,
-          covered: found?.covered ?? [],
+          covered: carryOn ? (found?.covered ?? []) : [],
           stems: earlier,
         },
         [received, ...(earlier ? buffersOf(earlier) : [])],
@@ -481,6 +512,7 @@ async function separate({ onlyLoop = false } = {}) {
       onProgress: (_stage, value, data) => {
         if (data.stage === "decode") return show("decode", value);
         // The first part is done: the mixer shows, the rest goes on.
+        if (data.wanted && current.afresh && pending?.covered.length) startAfresh();
         if (data.wanted && !found && pending) {
           found = pending;
           pending = null;
@@ -489,25 +521,21 @@ async function separate({ onlyLoop = false } = {}) {
           notify(fromLoop ? "The loop's stems are ready" : "The first stems are ready");
         }
         // (The loop alone ends with its part.)
-        if (found && !current.onlyPart) show("rest", value);
+        if (found && !current.onlyPart && !current.afresh) show("rest", value);
         else show("separate", data.part ?? 0);
       },
       onMessage: (data) => {
         if (!stillCurrent()) return;
         if (data.type === "begin" && !carryOn) {
-          // Silent stems to begin with (over the samples they'll hold); the pieces fill them in.
-          const empty = () => new Int16Array(data.span);
-          loaded = player.engine.loadStems(
-            IDS.map(() => ({ scale: SCALE, channels: [empty(), empty()] })),
-            [],
-            data.start,
-          );
           const { sampleRate, length, start, span } = data;
           pending = { sampleRate, length, start, span, ids: IDS, levels: {}, covered: [] };
+          // Silent stems to begin with (over the samples they'll hold); the pieces fill them in.
+          if (!current.afresh) loaded = playerStems(pending);
         } else if (data.type === "piece") {
-          const stems = found ?? pending;
+          const stems = pending ?? found;
           if (!stems) return;
           stems.covered = data.covered;
+          if (current.afresh) return void waiting.push(data);
           loaded = loaded.then(() =>
             player.engine.writeStems(
               data.from,
@@ -522,6 +550,12 @@ async function separate({ onlyLoop = false } = {}) {
     if (!stillCurrent()) return;
     // Ended (all done, Stop, or the process failed): the stems so far are the page's again.
     endSnapshot();
+    // (Afresh, and it stopped before its first part was done: the old ones stay.)
+    if (current.afresh) {
+      if (stoppedEarly || result.error || !pending?.covered.length)
+        throw stoppedEarly ?? new AppError(result.error ?? "nothing was separated");
+      startAfresh();
+    }
     // (Nothing done at all: there are no stems, so nothing to play or save.)
     if (!found && coveredLength(result.covered) > 0) found = pending;
     if (!found) throw stoppedEarly ?? new AppError(result.error ?? "nothing was separated");
@@ -549,8 +583,9 @@ async function separate({ onlyLoop = false } = {}) {
 // Whether the busy button stops (keeps what's done) rather than cancels:
 // once stems play, from the first part on, or carrying on from earlier
 // ones, whose page's copy the worker has then (the loop alone over the
-// whole song's too: cancelled, that copy would be lost).
-const stops = () => Boolean(found) && ["decode", "separate", "rest"].includes(stage);
+// whole song's too: cancelled, that copy would be lost). Not while it
+// starts afresh: the stems that play aren't its own yet.
+const stops = () => Boolean(found) && !job?.afresh && ["decode", "separate", "rest"].includes(stage);
 
 // Stop: what's separated stays (the worker hands it over and the separation
 // ends as if done). Before the first part is done, it's Cancel.
@@ -644,7 +679,7 @@ const stale = () =>
 // of the stems so far. Again if they changed meanwhile (while separating,
 // only for a save that waits for newer ones: they change all the time).
 function prepare() {
-  if (preparation || !stale()) return preparation ?? Promise.resolve();
+  if (preparation || !stale() || copiesLost()) return preparation ?? Promise.resolve();
   const current = { cancelled: false, stops: new Set() };
   preparationJob = current;
   const forSong = media;
@@ -801,8 +836,8 @@ async function playHeld() {
   }
 }
 
-// The held stems' bytes can't be read: saves go on without them, the
-// user's choice.
+// The held stems aren't wanted: saves go on without them, and the song can
+// be separated again. The user's choice, and an unsaved change.
 function leaveOut() {
   held = null;
   mix = defaultMix(CONFIG.stems.list);
@@ -900,16 +935,17 @@ function render() {
   const loopDone =
     Boolean(found && loop) &&
     covers(found.covered, Math.ceil(loop.start * found.sampleRate), Math.floor(loop.end * found.sampleRate));
-  // (Stems that can't be saved any more: separating them again is offered too.)
+  // Stems that can't be saved any more: separating them again is offered
+  // too, but not the loop alone in place of more of the song.
   const lost = copiesLost();
-  ui.loopAction.hidden = !separable || busy || ((all || loopDone) && !lost) || Boolean(held);
+  ui.loopAction.hidden = !separable || busy || (lost ? !windowed(found) : all || loopDone) || Boolean(held);
   ui.action.hidden = !separable || busy || (all && !lost) || Boolean(held);
   ui.unsupported.hidden = separable || Boolean(found) || busy;
   ui.held.hidden = !(held || lost) || busy;
   ui.held.textContent = held ? HELD_NOTES[held.why] : LOST_NOTE;
   ui.load.hidden = !held || busy || held.why === "mismatch";
   ui.load.textContent = held?.why === "unread" ? "Try again" : "Load the stems";
-  ui.leave.hidden = held?.why !== "unread" || busy;
+  ui.leave.hidden = !held || busy;
   ui.busy.hidden = !busy;
   ui.stop.textContent = stops() ? "Stop" : "Cancel";
   ui.stop.title = stops() ? "Stop separating; what's done stays" : "";

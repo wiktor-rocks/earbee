@@ -85,6 +85,30 @@ describe("letters by the letter printed on the key", () => {
     assert.equal(find(press("Semicolon", "m", { type: "keyup" })), undefined);
   });
 
+  test("keys that type vowel signs, or two letters at once: by their place too", () => {
+    const BEATS = { name: "beats", codes: ["KeyB"] };
+    const SAVE_AS = { name: "save-as", codes: ["KeyS"], ctrl: true, shift: true };
+    const find = (event) => matchShortcut([...TABLE, BEATS, SAVE_AS], event)?.name;
+    assert.equal(find(press("KeyB", "لا")), "beats"); // Arabic
+    assert.equal(find(press("KeyB", "ิ")), "beats"); // Thai
+    assert.equal(find(press("KeyS", "े", { ctrl: true })), "save"); // Hindi
+    assert.equal(find(press("KeyS", "\u064d", { ctrl: true, shift: true })), "save-as"); // Arabic, a vowel sign
+  });
+
+  test("letters with accents, dead keys and symbols on a letter's place: never that letter", () => {
+    // Turkish (I's place), BÉPO (W's), a Polish AltGr+V on Linux, a German AltGr+M.
+    const table = ["KeyI", "KeyW", "KeyV", "KeyM"].map((code) => ({ name: code, codes: [code] }));
+    for (const [code, key] of [
+      ["KeyI", "ı"],
+      ["KeyW", "é"],
+      ["KeyV", "„"],
+      ["KeyM", "µ"],
+      ["KeyM", "Dead"],
+      ["KeyM", ","],
+    ])
+      assert.equal(matchShortcut(table, press(code, key)), undefined, key);
+  });
+
   test("another alphabet: plain letters by their place too", () => {
     assert.equal(find(press("KeyM", "ь")), "mark");
     assert.equal(find(press("KeyZ", "я")), "hold");
@@ -139,6 +163,10 @@ describe("? by its character", () => {
     assert.equal(find(press("Slash", "?", { shift: true })), "help"); // US
     assert.equal(find(press("Minus", "?", { shift: true })), "help"); // German: Shift+ß
     assert.equal(find(press("KeyM", "?", { shift: true })), "help"); // French: Shift+,
+  });
+
+  test("Arabic's own question mark is one too", () => {
+    assert.equal(find(press("Slash", "؟", { shift: true })), "help");
   });
 
   test("not the key in its US place when that types something else", () => {

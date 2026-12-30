@@ -43,6 +43,19 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: Fixes from a code review: stems that can't be loaded, or whose copy was lost; letters on Arabic, Thai and Hindi keyboards
+
+- **What:** three findings of a code review of `dev`, none of them released:
+  1. A project's stems that couldn't be loaded could only be tried again, so a damaged one kept the song from ever being separated again. "Leave them out" is now there whenever they don't play: after Cancel, a failure, too little memory, or another file in the song's place.
+  2. Separating stems again after their copy was lost threw the old ones away first, so Cancel or a failure left none to play or save. They now play on, and are saved as they were, until the new ones' first part is done. The loop alone isn't offered in place of more of the song.
+  3. B (find the beats) did nothing on Arabic and Thai keyboards, nor S and Ctrl+S on Hindi ones, and Shift+/ didn't open the shortcuts on an Arabic one.
+- **Why:** the review; the first two came with "A project never loses its stems" (below), the third with "Shortcuts on other layouts".
+- **How:**
+  - `job.afresh` marks a separation that starts over while the old stems still play. Its pieces wait on the page, and `startAfresh` puts them in the player at once, with no gap. Until then a save doesn't ask the worker for a copy.
+  - A letter goes by its key's place if the key types another script: one letter, a vowel sign, a digit of its own, or two letters at once (Arabic's لا). Only single letters counted. Signs any script shares don't count, so a German AltGr+M (µ) on Linux no longer marks. Arabic's ؟ counts as "?".
+- **Where:** `src/features/stems/index.js` (`separate`, `copiesLost`, `stops`, `prepare`, `leaveOut`, `render`), `src/core/key-bindings.js` (`OTHER_SCRIPT`, `SAME_CHAR`, `onKey`, `bindingFromPress`); tests in `tests/unit/stems-page.test.mjs`, `tests/unit/shortcut-match.test.mjs`, `tests/unit/key-bindings.test.mjs`, `tests/e2e/21-stems.cjs`.
+- **Verified by:** the new unit tests, which failed on the old code first; `npm run check`; 735 unit, topics 03, 14, 16, 21, 23, 24 and 26 (345 e2e), 48 smoke. Not checked: a real Arabic, Thai or Hindi keyboard, a real worker crash, Windows, a Mac.
+
 ## 2026-12-30: A project never loses its stems
 
 - **What:**

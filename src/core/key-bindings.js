@@ -12,8 +12,11 @@
 //     here, never written in the table). A key that types a Latin letter
 //     is only ever that letter, never its place, so the French M can't
 //     also be the `;` shortcut.
-//   - On another alphabet (Cyrillic, Greek), whose keys type no Latin
-//     letters, letters go by their place, as on a US keyboard.
+//   - On another script (Cyrillic, Greek, Arabic, Thai, Hindi), whose keys
+//     type no Latin letters, letters go by their place, as on a US keyboard:
+//     whether the key types a letter, a vowel sign or two letters at once.
+//     (Not where it types an ASCII symbol there, as Shift+L does on an
+//     Arabic one: that may be a Latin layout's, such as the French `,`.)
 //   - Every other key goes by its place (KeyboardEvent.code): `[` and `]`
 //     sit side by side on any layout, whatever is printed on them (Å and ¨
 //     on a Finnish one). Labels show what the user's layout prints there.
@@ -24,14 +27,20 @@
 //     then it has no key on that layout. placesFor works it out for a
 //     table and a layout; matching and labels take its answer (`places`).
 //   - A binding with a `char` ("?") is whichever key types that character,
-//     Shift or not, and comes before a place on the same key. So is a key
+//     Shift or not, and comes before a place on the same key (an Arabic
+//     keyboard's own question mark counts as "?"). So is a key
 //     the user chose that types a symbol from a letter's place (the French
 //     `,`, at the US M's place).
 
 const LATIN_LETTER = /^[a-z]$/i;
 const LETTER_CODE = /^Key([A-Z])$/;
-// A letter of an alphabet other than the Latin one (Cyrillic, Greek…).
-const OTHER_ALPHABET = /^(?!\p{Script=Latin})\p{L}$/u;
+// What a letter's key types on a script other than the Latin one
+// (Cyrillic, Greek, Arabic, Thai…): a letter, a vowel sign, a digit of its
+// own, or two at once (Arabic's lam-alef). Not the signs any script shares
+// (a German AltGr+M's µ).
+const OTHER_SCRIPT = /^(?:(?![\p{Script=Latin}\p{Script=Common}])[\p{L}\p{M}\p{Nd}])+$/u;
+// Characters some layouts type in place of a shortcut's.
+const SAME_CHAR = { "?": "؟" };
 
 /**
  * @typedef {object} Binding
@@ -133,9 +142,9 @@ export function placesFor(table, layout) {
  * @param {Places} [places] Where place keys went on this layout.
  */
 export function onKey(binding, { code, key }, places) {
-  if (binding.char) return key === binding.char;
+  if (binding.char) return key === binding.char || key === SAME_CHAR[binding.char];
   if (LATIN_LETTER.test(key)) return key.toLowerCase() === binding.letter;
-  if (binding.letter) return OTHER_ALPHABET.test(key) && code === binding.code;
+  if (binding.letter) return OTHER_SCRIPT.test(key) && code === binding.code;
   return code === placeOf(binding, places);
 }
 
@@ -151,7 +160,7 @@ export function onKey(binding, { code, key }, places) {
 export function bindingFromPress({ code, key, ctrlKey, metaKey, shiftKey }) {
   const held = { ctrl: ctrlKey || metaKey, shift: shiftKey };
   if (LATIN_LETTER.test(key)) return makeBinding(`Key${key.toUpperCase()}`, held);
-  if (letterOf(code) && [...key].length === 1 && key.trim() && !OTHER_ALPHABET.test(key))
+  if (letterOf(code) && [...key].length === 1 && key.trim() && !OTHER_SCRIPT.test(key))
     return makeBinding(code, { ...held, char: key });
   return makeBinding(code, held);
 }

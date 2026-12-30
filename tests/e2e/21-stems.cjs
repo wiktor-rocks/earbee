@@ -588,7 +588,10 @@ module.exports = async function (h) {
   await shot("stems-held.png");
   await js(`earbee.prefs.set("layout", "panelSide", "bottom")`);
   await sleep(400);
-  check("stems: …Load the stems is in the panel as a bar too", await reachable(".stems-load"));
+  check(
+    "stems: …Load the stems and Leave them out are in the panel as a bar too",
+    (await reachable(".stems-load")) && (await reachable(".stems-leave")),
+  );
   await shot("stems-bar-held.png");
   await js(`earbee.prefs.set("layout", "panelSide", "right")`);
   await sleep(300);
@@ -928,6 +931,14 @@ module.exports = async function (h) {
     "stems: a project relinked to another file keeps its stems unplayed: they don't match it",
     state.held && !state.ready && /don't match this file/.test(said) && /don't match this file/.test(heldNote),
     JSON.stringify({ held: state.held, ready: state.ready, said, heldNote }),
+  );
+  await press(".stems-leave");
+  await sleep(200);
+  state = await section();
+  check(
+    "stems: …until they're left out: then this file can be separated",
+    !state.held && state.action === "Separate the whole song" && (await title()).endsWith(" •"),
+    JSON.stringify({ state, title: await title() }),
   );
 
   await openFile(path.join(FIXTURES, "bars.wav"));
