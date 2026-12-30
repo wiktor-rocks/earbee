@@ -10,19 +10,21 @@
  *   - Built with: what EarBee is built on, as THIRD_PARTY_NOTICES.md lists
  *     it, each name a link to its site; then all the notices.
  *   - The licence.
- * The main process opens every link, by its name (app:open-link); outside
- * Electron they're plain text.
+ * The main process opens every link, by its name (open-link.js); outside
+ * Electron they're plain text. One that couldn't be opened says so right
+ * under it: a message in the window's corner would be behind this dialog.
  * ===================================================================== */
 
 import { CONTACT_EMAIL, CREDITS, LICENCE, TAGLINE } from "../core/about.js";
 import { WHATS_NEW } from "../core/whats-new.js";
 import { element, guarded, onClick } from "../ui/dom.js";
 import { appInfoLine, copyText } from "./notification-log.js";
+import { canOpenLinks, openLink } from "./open-link.js";
 import { reportBugButton } from "./report-bug.js";
 
 const SYSTEMS = { linux: "Linux", win32: "Windows", darwin: "macOS" };
 
-/** @type {{ openLink?: (name: string) => Promise<boolean>, appInfo?: () => Promise<any> } | undefined} */
+/** @type {{ appInfo?: () => Promise<any> } | undefined} */
 const bridge = /** @type {any} */ (window).earbee;
 
 /**
@@ -31,10 +33,15 @@ const bridge = /** @type {any} */ (window).earbee;
  * @param {string} name @param {string} text
  */
 function link(name, text) {
-  if (!bridge?.openLink) return element("span", {}, text);
+  if (!canOpenLinks) return element("span", {}, text);
   const button = element("button", { type: "button", className: "link-button" }, text);
   button.dataset.link = name;
-  onClick(button, () => bridge.openLink(name));
+  onClick(button, async () => {
+    const failed = await openLink(name);
+    button.closest(".settings-panel").querySelector(".about-link-failed")?.remove();
+    if (failed)
+      button.closest("li, p").append(element("span", { className: "about-link-failed", role: "alert" }, failed));
+  });
   return button;
 }
 

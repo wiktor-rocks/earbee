@@ -5,7 +5,8 @@
  * network): "What's new in 0.5.0", the owner's note (when there is one),
  * one line per change, then "Tell me…" (Report a bug's dialog: an email
  * or a GitHub issue) and "All changes…" (the release notes of the version it names, in
- * the browser, opened by the main process: app:open-link, "release-notes").
+ * the browser: open-link.js, "release-notes"; when it can't be opened, a
+ * message says where they are).
  *
  * It shows until its ✕ puts it away; then "What's new" in the welcome
  * screen's corner brings it back. Closing it remembers the version
@@ -16,6 +17,8 @@
 import { WHATS_NEW } from "../core/whats-new.js";
 import { $, element, onClick } from "../ui/dom.js";
 import { readStored, store } from "../ui/storage.js";
+import { showMessage } from "../ui/toast.js";
+import { canOpenLinks, openLink } from "./open-link.js";
 import { canReportBug, reportBugFrom } from "./report-bug.js";
 
 const CLOSED_KEY = "whatsNewClosed";
@@ -24,8 +27,6 @@ export function bindWhatsNew() {
   const card = $("welcomeNews");
   const reopen = $("welcomeNewsButton");
   const close = $("welcomeNewsClose");
-  /** @type {{ openLink?: (name: string) => Promise<boolean> } | undefined} */
-  const bridge = /** @type {any} */ (window).earbee;
 
   $("welcomeNewsTitle").textContent = `What's new in ${WHATS_NEW.version}`;
   const note = $("welcomeNewsNote");
@@ -34,12 +35,11 @@ export function bindWhatsNew() {
   $("welcomeNewsList").replaceChildren(...WHATS_NEW.items.map((item) => element("li", {}, item)));
 
   // The foot: what this window can open.
-  const canOpenNotes = Boolean(bridge?.openLink);
   $("welcomeNewsTell").hidden = !canReportBug;
-  $("welcomeNewsAll").hidden = !canOpenNotes;
-  $("welcomeNewsSep").hidden = !(canReportBug && canOpenNotes);
+  $("welcomeNewsAll").hidden = !canOpenLinks;
+  $("welcomeNewsSep").hidden = !(canReportBug && canOpenLinks);
   onClick($("welcomeNewsReport"), () => reportBugFrom($("welcomeNewsReport")));
-  onClick($("welcomeNewsAll"), () => bridge.openLink("release-notes"));
+  onClick($("welcomeNewsAll"), async () => showMessage(await openLink("release-notes"), "error"));
 
   /** @param {boolean} shown */
   function show(shown) {

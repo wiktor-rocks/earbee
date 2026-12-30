@@ -466,6 +466,99 @@ module.exports = async function (h) {
   await resetAll();
   await close();
 
+  // Enter held: as the button is opened with it, and as it's recorded. Its
+  // repeats are neither the new key nor the answer to the question.
+  await openTab();
+  const enter = async (repeats) => {
+    for (let i = 0; i <= repeats; i++) {
+      const modifiers = i ? ["isAutoRepeat"] : [];
+      wc.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers });
+      wc.sendInputEvent({ type: "char", keyCode: "Enter", modifiers });
+      await sleep(40);
+    }
+    wc.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+    await sleep(200);
+  };
+  await js(`${row("loop.toggle")}.querySelector('.shortcut-key[data-slot="0"]').focus()`);
+  await enter(5);
+  const opened = await shown("loop.toggle");
+  await enter(5);
+  const heldOnQuestion = await shown("loop.toggle");
+  const unsaved = JSON.stringify(saved()) === "{}";
+  await enter(0); // a press of its own: yes
+  const answered = await shown("loop.toggle");
+  check(
+    "Enter held opens a key's button, or is recorded, once; the question waits for a new press",
+    opened.keys[0] === "Press a key…" &&
+      opened.note === "" &&
+      heldOnQuestion.note.startsWith("Enter is “Play / pause") &&
+      unsaved &&
+      answered.keys[0] === "Enter" &&
+      answered.note === "",
+    JSON.stringify({ opened, heldOnQuestion, unsaved, answered }),
+  );
+  await resetAll();
+
+  // "?" goes by its character: given to another shortcut, ↺ asks for it back.
+  const send = (target, code, typed, shift) =>
+    js(
+      `${target}.dispatchEvent(new KeyboardEvent("keydown", { code: ${JSON.stringify(code)}, key: ${JSON.stringify(typed)}, shiftKey: ${shift}, bubbles: true, cancelable: true }))`,
+    );
+  const keyButton = (id) => `${row(id)}.querySelector('.shortcut-key[data-slot="0"]')`;
+  const reply = async (id, label) => {
+    await js(
+      `[...${row(id)}.querySelectorAll(".shortcut-note button")].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`,
+    );
+    await sleep(300);
+  };
+  await press("loop.toggle", 0);
+  await send(keyButton("loop.toggle"), "Slash", "?", true);
+  await sleep(300);
+  await reply("loop.toggle", "Use it here");
+  const given = [(await shown("loop.toggle")).keys[0], (await shown("help")).keys[0]].join();
+  await js(`${row("help")}.querySelector(".shortcut-reset").click()`);
+  await sleep(300);
+  const wanted = (await shown("help")).note;
+  await reply("help", "Take it back");
+  const returned = [(await shown("loop.toggle")).keys[0], (await shown("help")).keys[0]].join();
+  check(
+    "? given to another shortcut: ↺ asks before taking it back, so it's never on both",
+    given === "?,No key" && wanted.startsWith("? is “Loop on / off” now. Take it back?") && returned === "No key,?",
+    JSON.stringify({ given, wanted, returned }),
+  );
+  await resetAll();
+
+  // A dead key at a letter's place can't be one.
+  await press("loop.toggle", 0);
+  await send(keyButton("loop.toggle"), "KeyY", "Dead", false);
+  await sleep(300);
+  const dead = await shown("loop.toggle");
+  check(
+    "a key that only adds an accent is refused, nothing saved",
+    dead.keys[0] === "L" && /only adds an accent/.test(dead.note) && JSON.stringify(saved()) === "{}",
+    JSON.stringify(dead),
+  );
+  await close();
+
+  // An Arabic keyboard, known by the letter typed before: Shift+L types /
+  // there, and clears the loop. On a Latin one the same press doesn't.
+  const loopAfter = async (before) => {
+    await js(`import("./src/features/playback.js").then((m) => m.setLoopRegion({ start: 1, end: 2, enabled: true }))`);
+    await send("document.body", ...before, false);
+    await send("document.body", "KeyL", "/", true);
+    await sleep(100);
+    const left = await js(`import("./src/features/playback.js").then((m) => m.getLoopRegion() !== null)`);
+    await js(`import("./src/features/playback.js").then((m) => m.setLoopRegion(null))`);
+    return left;
+  };
+  const arabic = await loopAfter(["KeyG", "ل"]);
+  const latin = await loopAfter(["KeyG", "g"]);
+  check(
+    "Arabic: Shift+L clears the loop, though it types /; not on a Latin keyboard",
+    !arabic && latin,
+    JSON.stringify({ arabic, latin }),
+  );
+
   // Z held plays; a release that never comes is made up when the window
   // loses focus, or when ⌘ goes up (a Mac drops releases while it's down).
   await ensurePaused();

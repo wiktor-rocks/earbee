@@ -66,8 +66,13 @@ function menuTemplate({ appName, recent, packaged, run, newWindow, clearRecent }
     ...(accelerator ? { accelerator } : {}),
     click: () => run(command),
   });
+  // A label's "&" marks the next letter as a key on Windows, so Electron
+  // drops a single one on a Mac; "&&" is one that shows.
   const entries = (list) =>
-    list.slice(0, CONFIG.recent.inMenu).map((entry) => ({ label: entry.name, click: () => run("recent", entry.id) }));
+    list.slice(0, CONFIG.recent.inMenu).map((entry) => ({
+      label: entry.name.replaceAll("&", "&&"),
+      click: () => run("recent", entry.id),
+    }));
   const projects = entries(recent.projects);
   const files = entries(recent.files);
   const recentItems = [

@@ -54,6 +54,7 @@ import {
   keysOf,
   missingHere,
   onKeysChange,
+  readPress,
   shortcutTable,
 } from "./key-layout.js";
 
@@ -127,7 +128,7 @@ function handleShortcutKey(isBlocked, event, clickedElement, held) {
   if (isEnterForControl(event)) return;
 
   const table = /** @type {Shortcut[]} */ (shortcutTable());
-  const shortcut = matchShortcut(table, event, { menuBar, places: currentPlaces() });
+  const shortcut = matchShortcut(table, readPress(event), { menuBar, places: currentPlaces() });
   // In a text field only Ctrl shortcuts work: by the press, since the
   // user's own keys may differ from the table's (Settings › Shortcuts).
   // The keys that move or delete in the text stay the field's, Ctrl+← too

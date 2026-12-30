@@ -15,8 +15,11 @@
 //   - On another script (Cyrillic, Greek, Arabic, Thai, Hindi), whose keys
 //     type no Latin letters, letters go by their place, as on a US keyboard:
 //     whether the key types a letter, a vowel sign or two letters at once.
-//     (Not where it types an ASCII symbol there, as Shift+L does on an
-//     Arabic one: that may be a Latin layout's, such as the French `,`.)
+//     Where it types an ASCII sign with Shift (Shift+L is / on an Arabic
+//     one), the press alone doesn't tell: a Latin layout may have a sign
+//     there too, such as the French `,`. So the page keeps which script the
+//     letters typed before were on (scriptOf, ui/key-layout.js), and reads
+//     such a press as the letter (asLetter).
 //   - Every other key goes by its place (KeyboardEvent.code): `[` and `]`
 //     sit side by side on any layout, whatever is printed on them (Å and ¨
 //     on a Finnish one). Labels show what the user's layout prints there.
@@ -149,17 +152,51 @@ export function onKey(binding, { code, key }, places) {
 }
 
 /**
+ * Which script a press shows the keyboard is on: "latin" or "other", or
+ * undefined where the key doesn't tell (a sign, a digit, Enter…).
+ * @param {KeyPress} press
+ * @returns {"latin" | "other" | undefined}
+ */
+export function scriptOf({ code, key }) {
+  if (LATIN_LETTER.test(key)) return "latin";
+  return letterOf(code) && OTHER_SCRIPT.test(key) ? "other" : undefined;
+}
+
+/**
+ * A press on a keyboard on another script (scriptOf), as it's matched: with
+ * Shift, a letter's key that types an ASCII sign there is that letter. A
+ * character shortcuts go by stays it (a Thai keyboard has ? on Shift+M).
+ * Without Shift the press is left alone: there it's more likely that the
+ * keyboard was just switched to a Latin one (the French `,`).
+ * @template {KeyPress & { shiftKey: boolean }} T
+ * @param {T} press
+ * @returns {T}
+ */
+export function asLetter(press) {
+  const letter = letterOf(press.code);
+  const isSign = /^[!-~]$/.test(press.key) && !LATIN_LETTER.test(press.key) && !(press.key in SAME_CHAR);
+  return letter && press.shiftKey && isSign ? { ...press, key: letter } : press;
+}
+
+/**
  * The binding a press makes, for the user's own keys: a Latin letter by
  * its letter (stored as its US place, so the same key on an alphabet
- * without Latin letters); a symbol typed at a letter's place by its
- * character (a French `,`), since that place is a letter elsewhere; any
- * other key by its place. Ctrl (or Cmd) and Shift as held.
+ * without Latin letters); a character other shortcuts go by (`chars`: "?")
+ * by it too, so it's plainly the same key as theirs; a symbol typed at a
+ * letter's place by its character (a French `,`), since that place is a
+ * letter elsewhere; any other key by its place. Ctrl (or Cmd) and Shift as
+ * held. Null for a dead key at a letter's place (bépo's ^), which types
+ * nothing to go by, on a place that's a letter elsewhere.
  * @param {{ code: string, key: string, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean }} press
- * @returns {Binding}
+ * @param {string[]} [chars]
+ * @returns {Binding | null}
  */
-export function bindingFromPress({ code, key, ctrlKey, metaKey, shiftKey }) {
+export function bindingFromPress({ code, key, ctrlKey, metaKey, shiftKey }, chars = []) {
   const held = { ctrl: ctrlKey || metaKey, shift: shiftKey };
   if (LATIN_LETTER.test(key)) return makeBinding(`Key${key.toUpperCase()}`, held);
+  const char = chars.find((each) => key === each || key === SAME_CHAR[each]);
+  if (char) return makeBinding(code, { ...held, char });
+  if (letterOf(code) && key === "Dead") return null;
   if (letterOf(code) && [...key].length === 1 && key.trim() && !OTHER_SCRIPT.test(key))
     return makeBinding(code, { ...held, char: key });
   return makeBinding(code, held);
@@ -315,6 +352,23 @@ export const sameKey = (a, b) =>
   Boolean(a.ctrl) === Boolean(b.ctrl) &&
   (Boolean(a.char) || Boolean(a.shift) === Boolean(b.shift));
 
+/**
+ * Whether two bindings are the same key on this layout: sameKey, or one
+ * goes by a character and the other by the place that types it here
+ * (Dvorak's `,` chosen by the user, and the usual Comma, moved to it).
+ * @param {Binding} a
+ * @param {Binding} b
+ * @param {LayoutMap} [layout]
+ * @param {Places} [places]
+ */
+export function sameKeyHere(a, b, layout, places) {
+  if (sameKey(a, b)) return true;
+  const [typed, placed] = a.char ? [a, b] : [b, a];
+  if (!typed.char || !byPlace(placed) || placed.shift || Boolean(typed.ctrl) !== Boolean(placed.ctrl)) return false;
+  const at = placeOf(placed, places);
+  return at !== null && (layout?.get(at) ?? US[at]) === typed.char;
+}
+
 /** A stored binding, cleaned up, or undefined. @param {any} value @returns {Binding | undefined} */
 function cleanBinding(value) {
   if (!value || typeof value !== "object" || typeof value.code !== "string" || !CODE.test(value.code)) return undefined;
@@ -374,12 +428,18 @@ export const findConflict = (table, binding, exceptId) =>
 /**
  * Whether a key is kept for the system (CONFIG.shortcuts.reserved): an
  * entry is a code and, if given, whether Ctrl is held; Shift doesn't matter.
+ * A binding that goes by its letter or character is compared by that:
+ * Dvorak's ' is at the US Q's place, but Ctrl+' isn't Ctrl+Q.
  * @param {Binding} binding
  * @param {{ code: string, ctrl?: boolean }[]} reserved
  */
 export const isReserved = (binding, reserved) =>
   reserved.some(
     (entry) =>
-      (binding.letter ? letterOf(entry.code) === binding.letter : entry.code === binding.code) &&
+      (binding.letter
+        ? letterOf(entry.code) === binding.letter
+        : binding.char
+          ? US[entry.code] === binding.char
+          : entry.code === binding.code) &&
       (entry.ctrl === undefined || entry.ctrl === Boolean(binding.ctrl)),
   );

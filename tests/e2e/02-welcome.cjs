@@ -212,6 +212,17 @@ module.exports = async function (h) {
       h.report.opened.at(-1) === `https://github.com/wiktor-rocks/earbee/releases/tag/v${expected.version}`,
       JSON.stringify(h.report.opened),
     );
+    h.report.fails = true;
+    await js(`welcomeNewsAll.click()`);
+    await sleep(300);
+    h.report.fails = false;
+    const failed = await js(`__message().text`);
+    check(
+      "…and says so, with the address, when the browser doesn't open",
+      failed.startsWith("Couldn't open your browser. Go to https://github.com/wiktor-rocks/earbee/releases/tag/v"),
+      failed,
+    );
+    await js(`document.querySelectorAll("#notices .toast").forEach((t) => t.click())`);
     await js(`welcomeNewsReport.click()`);
     await sleep(300);
     const told = await js(`reportDialog.open`);

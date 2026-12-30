@@ -7,10 +7,13 @@
  *     that key (Esc stops, Tab moves on). A shortcut has up to two keys
  *     (MAX_KEYS); "+" adds the second, ✕ takes one away.
  *   - A letter is kept as the letter, so it follows it on any layout; a
- *     symbol typed at a letter's place (the French `,`) by its character;
+ *     symbol typed at a letter's place (the French `,`) by its character,
+ *     as is one a shortcut goes by (?);
  *     other keys by their place, with Ctrl (Cmd on a Mac) and Shift as
  *     held (core/key-bindings.js's bindingFromPress). Alt is the system's,
- *     as everywhere.
+ *     as everywhere. A key that only adds an accent, at a letter's place,
+ *     can't be one. A key held down counts once: its repeats are neither
+ *     the key waited for nor the answer to a question it brings up.
  *   - A usual key this layout doesn't have (core/key-bindings.js's
  *     placesFor) reads "Not here"; a click chooses another.
  *   - The standard shortcuts (`fixed`: Open, Save, Undo, Esc…) are listed
@@ -41,18 +44,22 @@ import {
   isReserved,
   MAX_KEYS,
   onKey,
+  placesFor,
   sameKey,
+  sameKeyHere,
   sameModifiers,
 } from "../core/key-bindings.js";
 import { matchShortcut } from "../core/shortcut-match.js";
 import { element, guarded } from "./dom.js";
 import {
   bindingText,
+  currentLayout,
   currentPlaces,
   fillKeys,
   keysOf,
   missingHere,
   onKeysChange,
+  readPress,
   shortcutTable,
 } from "./key-layout.js";
 
@@ -60,7 +67,6 @@ import {
  * @typedef {import("../core/key-bindings.js").Binding} Binding
  * @typedef {import("./key-layout.js").KeyedShortcut} KeyedShortcut
  * @typedef {import("./pref-fields.js").FieldActions} FieldActions
- * @typedef {{ code: string, key: string, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean }} KeyPress
  * @typedef {{ yes: string, no: string, changes: () => [KeyedShortcut, Binding[]][] }} Question Its answers, and what yes saves.
  */
 
@@ -139,7 +145,16 @@ export function renderShortcutEditor(field, actions) {
   // A recorded press: kept, refused, or asked about.
   /** @param {KeyedShortcut} shortcut @param {number} slot @param {KeyboardEvent} event */
   function choose(shortcut, slot, event) {
-    const binding = bindingFromPress(event);
+    const press = readPress(event);
+    const binding = bindingFromPress(
+      press,
+      table().flatMap(({ char }) => char ?? []),
+    );
+    if (!binding)
+      return say(
+        shortcut.id,
+        "That key only adds an accent to the next letter, so it can't be a shortcut. Try another key.",
+      );
     const text = bindingText(binding);
     if (isReserved(binding, CONFIG.shortcuts.reserved))
       return say(
@@ -155,11 +170,10 @@ export function renderShortcutEditor(field, actions) {
     if (current(shortcut).some((key, i) => i !== slot && sameKey(key, binding)))
       return say(shortcut.id, `${text} is already one of its keys.`);
     // The shortcut that has it: the same key, or the one the press would run (? on any key).
-    const ran = matchShortcut(table(), { ...pressOf(event), type: "keydown" }, { places: currentPlaces() });
+    const ran = matchShortcut(table(), press, { places: currentPlaces() });
     const other = findConflict(table(), binding, shortcut.id) ?? (ran && ran.id !== shortcut.id ? ran : undefined);
     if (other?.fixed) return say(shortcut.id, `${text} is “${nameOf(other)}”, which can't be changed.`);
     if (other) {
-      const press = pressOf(event);
       return ask(shortcut.id, `${text} is “${nameOf(other)}”. Use it here instead?`, {
         yes: "Use it here",
         no: "Keep it there",
@@ -185,7 +199,10 @@ export function renderShortcutEditor(field, actions) {
   /** @param {KeyedShortcut} shortcut */
   function putBack(shortcut) {
     const keys = usual(shortcut);
-    const isUsual = (key) => keys.some((each) => sameKey(each, key));
+    // The layout's places as they'll be with those keys back.
+    const after = table().map((each) => (each.id === shortcut.id ? { ...each, bindings: keys } : each));
+    const places = placesFor(after, currentLayout());
+    const isUsual = (key) => keys.some((each) => sameKeyHere(each, key, currentLayout(), places));
     const others = table().filter((other) => other.id !== shortcut.id && current(other).some(isUsual));
     if (!others.length) {
       note = null;
@@ -207,21 +224,21 @@ export function renderShortcutEditor(field, actions) {
     });
   }
 
-  /** @param {KeyboardEvent} event */
-  const pressOf = (event) => ({
-    code: event.code,
-    key: event.key,
-    altKey: event.altKey,
-    ctrlKey: event.ctrlKey,
-    metaKey: event.metaKey,
-    shiftKey: event.shiftKey,
-  });
-
   // While a key button waits, the next press is for it, not for the
   // dialog (Esc would close it) or the button (Space would click it).
   root.addEventListener(
     "keydown",
     (event) => {
+      // Still held: from the press that started the waiting (Enter on the
+      // button), or the one just recorded (it would click what has the
+      // focus now, such as "Use it here").
+      if (event.repeat && (recording ? event.key !== "Tab" : event.code === swallowUp)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      // Pressed anew: its release never came here, so it isn't waited for.
+      if (event.code === swallowUp) swallowUp = "";
       if (!recording || MODIFIERS.has(event.key)) return;
       const { id, slot } = recording;
       if (event.key === "Tab") return stopRecording(); // and Tab moves on

@@ -94,6 +94,36 @@ module.exports = async function (h) {
         ]),
       JSON.stringify(h.report.opened.slice(before)),
     );
+    // One that can't be opened says so under it, in the dialog (a message
+    // in the window's corner would be behind it); the next click clears it.
+    const failed = () =>
+      js(
+        `[...document.querySelectorAll("#settings-about .about-link-failed")].map((p) => ({ text: p.textContent, seen: p.checkVisibility(), after: p.previousElementSibling?.dataset.link ?? p.parentElement.querySelector("[data-link]")?.dataset.link }))`,
+      );
+    h.report.fails = true;
+    await js(`document.querySelector('#settings-about [data-link="email"]').click()`);
+    await sleep(300);
+    const noMail = await failed();
+    await js(`document.querySelector("#settings-about .about-link-failed")?.scrollIntoView({ block: "center" })`);
+    await shot("settings-about-failed.png");
+    await js(`document.querySelector('#settings-about [data-link="credit:wavesurfer"]').click()`);
+    await sleep(300);
+    const noBrowser = await failed();
+    h.report.fails = false;
+    await js(`document.querySelector('#settings-about [data-link="website"]').click()`);
+    await sleep(300);
+    const cleared = await failed();
+    check(
+      "About's links say so when they can't be opened, with the address",
+      noMail.length === 1 &&
+        noMail[0].text === "Couldn't open your mail app. Write to contact@earbee.org." &&
+        noMail[0].seen &&
+        noBrowser.length === 1 &&
+        noBrowser[0].text === "Couldn't open your browser. Go to https://wavesurfer.xyz." &&
+        noBrowser[0].after === "credit:wavesurfer" &&
+        cleared.length === 0,
+      JSON.stringify({ noMail, noBrowser, cleared }),
+    );
     await js(`document.querySelector("#settings-about .about-copy").click()`);
     await sleep(300);
     const copied = String(await h.clipboardText());

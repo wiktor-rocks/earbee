@@ -3,7 +3,7 @@
 // "?" by its character, and the keys a Mac's menu bar takes.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { placesFor } from "../../src/core/key-bindings.js";
+import { asLetter, placesFor } from "../../src/core/key-bindings.js";
 import { matchShortcut } from "../../src/core/shortcut-match.js";
 
 const up = () => {};
@@ -93,6 +93,15 @@ describe("letters by the letter printed on the key", () => {
     assert.equal(find(press("KeyB", "ิ")), "beats"); // Thai
     assert.equal(find(press("KeyS", "े", { ctrl: true })), "save"); // Hindi
     assert.equal(find(press("KeyS", "\u064d", { ctrl: true, shift: true })), "save-as"); // Arabic, a vowel sign
+  });
+
+  test("Arabic: Shift and a letter that type a sign, read as that letter", () => {
+    const CLEAR = { name: "clear", codes: ["KeyL"], shift: true };
+    const find = (event) => matchShortcut([...TABLE, CLEAR], asLetter(event))?.name;
+    assert.equal(find(press("KeyL", "/", { shift: true })), "clear");
+    assert.equal(find(press("KeyZ", "~", { ctrl: true, shift: true })), "redo");
+    assert.equal(find(press("KeyM", "?", { shift: true })), "help"); // Thai
+    assert.equal(find(press("KeyM", ",")), undefined); // French, right after a switch
   });
 
   test("letters with accents, dead keys and symbols on a letter's place: never that letter", () => {

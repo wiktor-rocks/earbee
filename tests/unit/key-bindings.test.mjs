@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  asLetter,
   bindingFromPress,
   bindingsOf,
   cleanCustomKeys,
@@ -20,6 +21,8 @@ import {
   onKey,
   placesFor,
   sameKey,
+  sameKeyHere,
+  scriptOf,
   withCustomKeys,
 } from "../../src/core/key-bindings.js";
 import { CONFIG } from "../../src/config.js";
@@ -192,6 +195,30 @@ describe("the user's own keys", () => {
     assert.ok(!isReserved(K, reserved));
   });
 
+  test("a key kept for the system goes by what it types, when the user's does", () => {
+    const reserved = CONFIG.shortcuts.reserved;
+    const ctrl = (code, key) => bindingFromPress({ code, key, ctrlKey: true, metaKey: false, shiftKey: false });
+    // Dvorak: ' is at the US Q's place, Q at the US X's, and , at the US W's.
+    assert.ok(!isReserved(ctrl("KeyQ", "'"), reserved));
+    assert.ok(isReserved(ctrl("KeyX", "q"), reserved));
+    assert.ok(isReserved(ctrl("KeyW", ","), reserved));
+  });
+
+  test("the same key on this layout: a character, and the place that types it", () => {
+    const comma = makeBinding("Comma");
+    const typed = makeBinding("KeyW", { char: "," }); // Dvorak's , as recorded
+    const places = placesFor([{ codes: ["Comma"] }], DVORAK);
+    assert.ok(sameKeyHere(comma, typed, DVORAK, places));
+    assert.ok(sameKeyHere(typed, comma, DVORAK, places));
+    assert.ok(sameKeyHere(comma, typed, US_LAYOUT, new Map()));
+    assert.ok(sameKeyHere(comma, comma, undefined, new Map()));
+    assert.ok(!sameKeyHere(makeBinding("Comma", { ctrl: true }), typed, DVORAK, places));
+    assert.ok(!sameKeyHere(makeBinding("Comma", { shift: true }), typed, DVORAK, places)); // that's <
+    assert.ok(!sameKeyHere(makeBinding("Period"), typed, DVORAK, places));
+    assert.ok(!sameKeyHere(comma, makeBinding("KeyM", { char: "," }), AZERTY, new Map())); // its US , place types ;
+    assert.ok(!sameKeyHere(comma, typed, DVORAK, new Map([["Comma", null]]))); // no key here
+  });
+
   test("stored keys, cleaned: letters derived, extra fields dropped, at most two each", () => {
     assert.deepEqual(cleanCustomKeys({ a: [{ code: "KeyK", letter: "x", ctrl: "yes", extra: 1 }] }), { a: [K] });
     assert.deepEqual(cleanCustomKeys({ a: [K, K, K], b: [null], "": [K], c: [K] }), { c: [K] });
@@ -274,8 +301,60 @@ describe("a press, recorded as the user's own key", () => {
     assert.deepEqual(bindingFromPress(press("KeyB", "ิ")), makeBinding("KeyB")); // Thai: a vowel sign
   });
 
+  test("a character a shortcut goes by: by it, wherever it is", () => {
+    const help = makeBinding("Slash", { char: "?", shift: true });
+    for (const [code, key] of [
+      ["Slash", "?"], // US
+      ["Minus", "?"], // German
+      ["KeyM", "?"], // French
+      ["Slash", "؟"], // Arabic
+    ]) {
+      const binding = bindingFromPress(press(code, key, { shift: true }), ["?"]);
+      assert.equal(binding?.char, "?", code);
+      assert.ok(sameKey(binding, help), code);
+    }
+    assert.deepEqual(bindingFromPress(press("Slash", "/"), ["?"]), makeBinding("Slash"));
+  });
+
+  test("a dead key at a letter's place (bépo's ^): none; anywhere else, its place", () => {
+    assert.equal(bindingFromPress(press("KeyY", "Dead")), null);
+    assert.equal(bindingFromPress(press("KeyY", "Dead", { shift: true })), null);
+    assert.deepEqual(bindingFromPress(press("BracketRight", "Dead")), makeBinding("BracketRight")); // Finnish ¨
+  });
+
   test("any other key: its place", () => {
     assert.deepEqual(bindingFromPress(press("BracketLeft", "å")), makeBinding("BracketLeft"));
     assert.deepEqual(bindingFromPress(press("F5", "F5", { ctrl: true })), makeBinding("F5", { ctrl: true }));
+  });
+});
+
+describe("a keyboard on another script", () => {
+  const press = (code, key, shiftKey = false) => ({ code, key, shiftKey });
+
+  test("a letter's key says which script it's on; other keys and shared signs don't", () => {
+    assert.equal(scriptOf(press("KeyG", "ل")), "other");
+    assert.equal(scriptOf(press("KeyB", "لا")), "other");
+    assert.equal(scriptOf(press("KeyL", "L", true)), "latin");
+    assert.equal(scriptOf(press("Semicolon", "m")), "latin"); // French M
+    for (const [code, key] of [
+      ["KeyL", "/"],
+      ["KeyM", "µ"],
+      ["KeyY", "Dead"],
+      ["Slash", "ظ"],
+      ["Space", " "],
+      ["Enter", "Enter"],
+    ])
+      assert.equal(scriptOf(press(code, key)), undefined, key);
+  });
+
+  test("there, Shift and a letter's key that types a sign is that letter; ? stays ?", () => {
+    assert.equal(asLetter(press("KeyL", "/", true)).key, "l"); // Arabic
+    assert.equal(asLetter(press("KeyZ", "~", true)).key, "z");
+    assert.equal(asLetter(press("KeyM", "?", true)).key, "?"); // Thai
+    assert.equal(asLetter(press("Slash", "؟", true)).key, "؟");
+    assert.equal(asLetter(press("KeyM", ",")).key, ","); // no Shift: a French , after a switch of layouts
+    assert.equal(asLetter(press("KeyS", "\u064d", true)).key, "\u064d"); // goes by its place already
+    assert.equal(asLetter(press("KeyY", "Dead", true)).key, "Dead");
+    assert.equal(asLetter(press("Comma", "<", true)).key, "<");
   });
 });

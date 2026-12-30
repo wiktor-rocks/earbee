@@ -29,6 +29,9 @@
  *   shortcutText(id)         a shortcut's main key: "Shift+B", "⇧B"
  *   keysOf(shortcut)         its bindings, for the shortcuts dialog
  *   currentPlaces()          where place keys went on this layout
+ *   readPress(event)         a key press as it's matched and recorded: on a
+ *                            keyboard on another script (Arabic), Shift+L
+ *                            is Shift+L though it types / there
  *   missingHere(binding)     whether a key has no place on this layout
  *   onKeysChange(listener)   called when any label may have changed
  *   watchedDocuments()       how many pages are kept filled (for the tests)
@@ -39,7 +42,16 @@
  * becomes "B", or "no key". <id> is the shortcut's `id` in SHORTCUTS.
  * ===================================================================== */
 
-import { comboText, fillKeyTemplate, isMissing, keysOf, placesFor } from "../core/key-bindings.js";
+import {
+  asLetter,
+  comboText,
+  fillKeyTemplate,
+  isMissing,
+  keysOf,
+  letterOf,
+  placesFor,
+  scriptOf,
+} from "../core/key-bindings.js";
 
 /** @typedef {import("../core/key-bindings.js").Binding} Binding */
 
@@ -73,6 +85,27 @@ export const currentLayout = () => layout;
 
 /** Where place keys went on this layout (matching and labels). */
 export const currentPlaces = () => places;
+
+// The script the last letter typed was on. The layout map alone doesn't
+// say: it may be of the user's Latin layout while another one is in use.
+/** @type {"latin" | "other" | undefined} */
+let script;
+
+// Before any letter: another script, if the map has no Latin letter.
+const mapScript = () => {
+  const letters = [...(layout?.entries() ?? [])].filter(([code]) => letterOf(code));
+  return letters.length > 0 && letters.every(([code, key]) => scriptOf({ code, key }) !== "latin") ? "other" : "latin";
+};
+
+/**
+ * A key press or release as it's matched (core/shortcut-match.js) and
+ * recorded (bindingFromPress).
+ * @param {KeyboardEvent} event
+ */
+export function readPress({ type, code, key, altKey, ctrlKey, metaKey, shiftKey }) {
+  const press = { type, code, key, altKey, ctrlKey, metaKey, shiftKey };
+  return (script ?? mapScript()) === "other" ? asLetter(press) : press;
+}
 
 /** Whether a key has no place on this layout. @param {Binding} binding */
 export const missingHere = (binding) => isMissing(binding, places);
@@ -163,6 +196,7 @@ function readLayout() {
       if (text === layoutKey) return;
       layout = map;
       layoutKey = text;
+      script = undefined;
       refresh();
     })
     .catch((error) => console.warn("Couldn't read the keyboard layout:", error))
@@ -173,6 +207,8 @@ function readLayout() {
 // switched layouts since it was read.
 /** @param {KeyboardEvent} event */
 function checkKey(event) {
+  // With Ctrl or Cmd a key may type a Latin letter on any layout (a Mac).
+  if (!event.ctrlKey && !event.metaKey && !event.altKey) script = scriptOf(event) ?? script;
   const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
   if (!layout || modified || event.getModifierState("AltGraph") || event.key.length !== 1) return;
   const expected = layout.get(event.code);

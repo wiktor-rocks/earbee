@@ -43,6 +43,24 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: Fixes from a code review: choosing your own keys, Arabic keyboards, "&" in a Mac's menu, links that don't open
+
+- **What:**
+  1. Settings › Shortcuts: ↺ on "Show these shortcuts" asks before taking "?" back from another shortcut. Before, both ended up with it.
+  2. Holding Enter down while choosing a key no longer records Enter by itself, nor answers "Use it here instead?". A key held down counts once.
+  3. On an Arabic keyboard, Shift+L (clear the loop) and Ctrl+Shift+Z (redo) work.
+  4. A Mac's File › Open Recent shows the "&" in a name ("Simon & Garfunkel").
+  5. On Dvorak, Ctrl+' can be chosen; it was refused as the system's Ctrl+Q.
+  6. A key that only adds an accent to the next letter, at a letter's place (^ on bépo), is refused with a message. Before, it was saved as another key, and didn't work.
+  7. A link in Settings › About, or "All changes…" in What's new, that can't be opened says so, with the address. Before, nothing happened.
+- **Why:** findings of a code review. None of them is in a release: these parts are new since 0.4.1.
+- **How:**
+  - A press that types a character shortcuts go by ("?") is saved by that character, so it's plainly the same key as theirs. ↺ also compares a key saved by its character with the place that types it on this layout (`sameKeyHere`: Dvorak's `,`).
+  - Shift+L types `/` on an Arabic keyboard, and the press alone doesn't say whether that's a Latin layout's sign. So the page remembers which script the last letter was typed in, and reads the press as the letter only on another script. "?" stays "?" (a Thai keyboard has it on Shift+M).
+  - About's message is under the link, in the dialog: one in the window's corner would be behind it.
+- **Where:** `src/core/key-bindings.js` (`bindingFromPress`, `sameKeyHere`, `scriptOf`, `asLetter`, `isReserved`), `src/ui/key-layout.js` (`readPress`), `src/ui/shortcuts.js`, `src/ui/shortcut-editor.js`, `electron/app-menu.js`, `src/features/open-link.js` (new), `src/features/about.js`, `src/features/whats-new.js`, `style.css` (`.about-link-failed`); tests in `tests/unit/` (`key-bindings`, `shortcut-match`, `app-menu`), `tests/e2e/` (02, 13, 26).
+- **Verified by:** the new tests, which failed on the old code first; a screenshot of About's message. `npm run check`; 763 unit, topics 01, 02, 03, 05, 13, 14 and 26 (339 e2e), 48 smoke. Not checked: a Mac's menu, real Arabic, Dvorak or bépo keyboards (the tests send their key presses), Windows.
+
 ## 2026-12-30: Security: projects and links from other people stay out of your files
 
 - **What:** opening a project somebody sent you, or downloading from a link somebody gave you, can't make EarBee open other files on your computer any more:

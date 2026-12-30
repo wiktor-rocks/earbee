@@ -176,8 +176,9 @@
  *                  (the File menu), recent.js (the recent files, on the
  *                  welcome screen and in that menu), whats-new.js (What's
  *                  new in this version, a card on the welcome screen),
- *                  about.js (Settings › About: version, links, credits), app-menu.js (a
- *                  Mac's menu bar: its commands, sent by
+ *                  about.js (Settings › About: version, links, credits),
+ *                  open-link.js (opens the links of those two), app-menu.js
+ *                  (a Mac's menu bar: its commands, sent by
  *                  electron/app-menu.js), undo.js (undo and redo:
  *                  the one history, which features join with
  *                  addUndoable), custom-shortcuts.js (Settings ›

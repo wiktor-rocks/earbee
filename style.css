@@ -1802,6 +1802,14 @@ body.dragging .welcome-hint {
   margin-left: 2px;
 }
 
+/* Under a link that couldn't be opened: the address, to copy. */
+.about-link-failed {
+  display: block;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 /* Settings › Notifications (features/notification-log.js): the master
    log, newest first, in the notifications' own look (the mark), with its
    time on the right. Problems behind the scenes (⚠) are quieter. A long

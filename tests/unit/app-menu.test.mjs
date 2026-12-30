@@ -122,6 +122,12 @@ describe("the menu bar", () => {
     assert.equal(cleared, 1);
   });
 
+  test("a & in a name is doubled, or the menu would drop it", () => {
+    const recent = { projects: [{ id: "p1", name: "R&B.ebee" }], files: [{ id: "f1", name: "A & B && C.mp3" }] };
+    const openRecent = itemNamed(menuNamed(template({ recent }), "File").submenu, "Open Recent");
+    assert.deepEqual(labels(openRecent.submenu).slice(0, 3), ["R&&B.ebee", "separator", "A && B &&&& C.mp3"]);
+  });
+
   test("Open Recent with nothing on the list can't be opened", () => {
     const openRecent = itemNamed(menuNamed(template(), "File").submenu, "Open Recent");
     assert.equal(openRecent.enabled, false);
