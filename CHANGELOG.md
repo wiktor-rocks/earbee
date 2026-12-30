@@ -43,6 +43,17 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: Marks: long names end in "…", the colour dot and the × are easier to hit
+
+- **What:** in the marks list:
+  - a name too long for its place ends in "…", and its tooltip has the whole name;
+  - the colour dot looks the same, but takes clicks 7 px around it too (28 px across instead of 14);
+  - in the panel as a bar, a mark's × is 26 px instead of 22, the chip's full height.
+- **Why:** left over from the panel at the top or the bottom (2026-12-29): names were cut without a sign of it, and the targets were small.
+- **How:** `text-overflow` on the name's field, and a `::before` around the dot. Its inset counts from inside the dot's 2 px border, so it's 9 px.
+- **Where:** `style.css` ("Marks sidebar", "The panel as a bar"), `src/features/marks.js` (`renderList`); `tests/e2e/14-marks.cjs`.
+- **Verified by:** `npm run check`, 697 unit, topic 14 (a real click beside the dot changes the colour); the bar's screenshot looked at.
+
 ## 2026-12-30: YouTube's "confirm you're not a bot" is explained
 
 - **What:** when YouTube asks to confirm you're not a bot, EarBee says so in plain words and what to try: later, or from another network. It used to show yt-dlp's own message, with advice for its command line (`--cookies-from-browser`). That advice is cut from its other messages too, such as the one for an age-restricted video.

@@ -517,6 +517,36 @@ module.exports = async function (h) {
       inView.chip[0] >= inView.list[0] - 1 && inView.chip[1] <= inView.list[1] + 1,
       JSON.stringify(inView),
     );
+    // A long name is cut with "…" and whole in its tooltip; a click just
+    // beside the colour dot still changes the colour.
+    const longName = "Second verse, the riff an octave up with the extra bar";
+    const chip = await js(`${marksStore}.then(async (marks) => {
+      marks.update(${JSON.stringify(added.at(-1))}, { label: ${JSON.stringify(longName)} });
+      await new Promise((done) => setTimeout(done, 100));
+      const row = document.querySelector('#marksList [data-id="${added.at(-1)}"]');
+      row.scrollIntoView({ inline: "nearest" });
+      const name = row.querySelector(".mark-name");
+      const color = row.querySelector(".mark-color");
+      const dot = color.getBoundingClientRect();
+      const remove = row.querySelector(".mark-remove").getBoundingClientRect();
+      const at = (x) => document.elementFromPoint(x, dot.top + dot.height / 2);
+      return {
+        cut: name.scrollWidth > name.clientWidth, overflow: getComputedStyle(name).textOverflow, title: name.title,
+        height: Math.round(row.getBoundingClientRect().height), remove: [remove.width, remove.height].map(Math.round),
+        beside: at(dot.left - 5) === color && at(dot.right + 5) === color,
+        x: Math.round(dot.right + 5), y: Math.round(dot.top + dot.height / 2), before: marks.get(row.dataset.id).color,
+      };
+    })`);
+    check(
+      "…a long name ends in an ellipsis, whole in its tooltip; the chip keeps its height, its × fills it",
+      chip.cut && chip.overflow === "ellipsis" && chip.title === longName && chip.height <= 30 && chip.remove[0] >= 26,
+      JSON.stringify(chip),
+    );
+    for (const type of ["mouseDown", "mouseUp"])
+      h.wc.sendInputEvent({ type, x: chip.x, y: chip.y, button: "left", clickCount: 1 });
+    await sleep(200);
+    const recoloured = await js(`${marksStore}.then((marks) => marks.get(${JSON.stringify(added.at(-1))}).color)`);
+    check("…a click 5 px beside the dot changes the colour", chip.beside && recoloured !== chip.before, recoloured);
     await shot("panel-bar-marks.png");
 
     const rowOrder = () =>

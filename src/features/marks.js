@@ -269,6 +269,7 @@ function renderList() {
     color.title = `Colour: ${colorName(mark.color)} (click for the next)`;
     color.setAttribute("aria-label", color.title);
     if (document.activeElement !== name) name.value = mark.label;
+    name.title = mark.label; // whole, where the field cuts it
     time.textContent =
       mark.end === null ? formatTrackTime(mark.start) : `${formatTrackTime(mark.start)} – ${formatTrackTime(mark.end)}`;
   }

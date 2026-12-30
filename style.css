@@ -3512,6 +3512,7 @@ button.chip-button:hover {
 }
 
 .mark-color {
+  position: relative;
   grid-area: color;
   width: 14px;
   height: 14px;
@@ -3526,6 +3527,15 @@ button.chip-button:hover {
   background: var(--mark-color);
 }
 
+/* Takes clicks around the dot too (28 px across, counted from inside its
+   border): a 14 px target is easy to miss. */
+.mark-color::before {
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  content: "";
+}
+
 .mark-name {
   grid-area: name;
   min-width: 0;
@@ -3535,6 +3545,7 @@ button.chip-button:hover {
   background: transparent;
   color: var(--text);
   font: 600 13px var(--sans);
+  text-overflow: ellipsis;
 }
 
 .mark-name:hover,
@@ -4281,8 +4292,7 @@ body.panel-order-dragging * {
 }
 
 :root[data-panel-axis="row"] button.mark-remove {
-  width: 22px;
-  height: 22px;
+  border-radius: 13px;
 }
 
 /* Dragging a section along the row: the line where it would land is
