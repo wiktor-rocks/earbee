@@ -43,6 +43,22 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-31: Saving never replaces the wrong file, or a newer version without asking
+
+- **What:**
+  1. A project with its song inside, open in two windows, keeps its song when both save. Before, the second save wrote parts of the project's own text over it. The same went for a project replaced by a sync program while it was open.
+  2. A project that was changed since you opened it, in another window or by another program, isn't replaced without a word: EarBee asks (Save as…, Replace, Cancel). A project that saves itself doesn't ask; it says so once and waits for you to save.
+  3. Save as, with the name of a project typed without ".ebee", asks before replacing that project.
+  4. When the song's file was moved, renamed or unplugged while it was open, a project that links to it still saves. "Pick up where you left off" asks where the song, or the project, is now, and brings the work back.
+  5. When a project can't be saved because its folder has gone or the disk is full, the message says so.
+- **Why:** findings of the full code review of `dev`.
+- **How:**
+  - The song and stems inside a project are served as slices of its file. Each slice now remembers which version of the file it's from (time and size), with samples of what it holds. Before each read, with the file already open, a changed file is searched for the same song by its header; if it isn't there, nothing is read. A save copies the song the same way.
+  - A window remembers the version of each project it opened or saved. A file with another time but the same size and header counts as the same (a sync program may only have copied it back). It's looked at when a save starts and again just before the file is replaced.
+  - The Save dialog asks about replacing the name as typed, and EarBee adds ".ebee" after it, so EarBee asks about that one itself.
+- **Where:** `electron/media-files.js` (`open`, `sliceCheck`), `electron/project-files.js` (`save`, `saveNow`, `askWhere`, `changedSince`, `partsOf`), `electron/session-store.js` (`openSaved`), `electron/main.js` (`projectDialogs`), `src/features/project/index.js` (`writeNow`); tests in `tests/unit/` (`project`, `media-files`, `session-store`), `tests/e2e/` (16, 23, 24).
+- **Verified by:** the new tests, which failed on the old code first. The real Save dialog (Linux) gives back the name as typed and asks nothing about the .ebee. `npm run check`; 791 unit, topics 03, 08, 16, 21, 22, 23 and 24 (401 e2e), 48 smoke. Not checked: Windows, a Mac, a real sync program, a network drive.
+
 ## 2026-12-31: Downloads: long titles, a full disk, updates on a slow connection, accents in errors on Windows
 
 - **What:**

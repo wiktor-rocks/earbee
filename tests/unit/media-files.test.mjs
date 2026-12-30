@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 
-const { createMediaFiles, parseRange } = createRequire(import.meta.url)("../../electron/media-files.js");
+const { createMediaFiles, parseRange, sliceCheck } = createRequire(import.meta.url)("../../electron/media-files.js");
 
 describe("parseRange", () => {
   test("no header, or one it doesn't understand: the whole file", () => {
@@ -72,6 +72,32 @@ describe("createMediaFiles", () => {
     media.update(song, { path: "/work/other.ebee", offset: 10, size: 5 });
     assert.equal(media.lookup(song).project, "/work/song.ebee");
     assert.equal(media.lookup(song).path, "/work/other.ebee");
+  });
+
+  test("a slice whose file changed: found again by what it holds, or nothing is read", async () => {
+    const holder = path.join(folder, "holder.bin");
+    const inside = Buffer.from("the song inside");
+    const put = (before) => fs.writeFileSync(holder, Buffer.concat([Buffer.from(before), inside]));
+    put("12345");
+    let at = 5;
+    const handle = await fs.promises.open(holder);
+    const check = await sliceCheck(handle, { offset: 5, size: inside.length }, async () => ({
+      offset: at,
+      size: inside.length,
+    }));
+    await handle.close();
+    const slice = media.share(holder, { offset: 5, size: inside.length, name: "song", check });
+    const text = async () => (await get(slice)).text();
+    assert.equal(await text(), "the song inside");
+
+    put("1234567890");
+    at = 10;
+    assert.equal(await text(), "the song inside", "at its new place");
+    put("1");
+    at = 0;
+    assert.equal((await get(slice)).status, 404, "something else is there");
+    at = 1;
+    assert.equal(await text(), "the song inside");
   });
 
   test("the page (origin file://, i.e. null) may read the range headers", async () => {

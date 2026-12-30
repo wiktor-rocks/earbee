@@ -207,7 +207,7 @@ const projectDialogs = {
   async locate(sender, name, defaultPath) {
     const { canceled, filePaths } = await withOwner(sender, dialog.showOpenDialog, {
       title: `Where is “${name}”?`,
-      message: `The project's song or video, “${name}”, isn't where it was. Where is it now?`,
+      message: `“${name}” isn't where it was. Where is it now?`,
       defaultPath,
       properties: ["openFile"],
     });
@@ -225,6 +225,33 @@ const projectDialogs = {
       noLink: true,
     });
     return /** @type {const} */ (["choose", "look", "cancel"])[response];
+  },
+  // The project was changed since this window opened it (project-files.js).
+  async changed(sender, name) {
+    const { response } = await withOwner(sender, dialog.showMessageBox, {
+      type: "warning",
+      message: `“${name}” was changed since you opened it`,
+      detail:
+        "It was saved in another window, or by another program. If you replace it, those changes are lost. Save as keeps both.",
+      buttons: ["Save as…", "Replace", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    return /** @type {const} */ (["saveAs", "replace", "cancel"])[response] ?? "cancel";
+  },
+  // Save as, to a name typed without .ebee that a project has.
+  async replace(sender, name) {
+    const { response } = await withOwner(sender, dialog.showMessageBox, {
+      type: "warning",
+      message: `“${name}” already exists. Replace it?`,
+      detail: "What's in it now is lost.",
+      buttons: ["Replace", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    return response === 0;
   },
   // File › Open in a Mac's menu bar (app-menu.js). Every file shows: the
   // page says so if one can't be played. Over its window only once that

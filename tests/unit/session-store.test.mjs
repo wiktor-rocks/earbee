@@ -35,7 +35,9 @@ const sections = (extra = {}) => ({ marks: { version: 1, marks: [{ time: 3 }] },
 function setup({ now = () => 1_000, onDisplaced = undefined } = {}) {
   const mediaFiles = createMediaFiles();
   const opened = [];
+  const located = { answer: null, asked: [] }; // the dialog that asks where a file is
   const projectFiles = {
+    locate: async (_sender, name, from) => (located.asked.push([name, from]), located.answer),
     open: async (from, file) => {
       opened.push(file);
       return {
@@ -48,7 +50,7 @@ function setup({ now = () => 1_000, onDisplaced = undefined } = {}) {
     },
   };
   const store = createSessionStore(folder, { mediaFiles, projectFiles, now, onDisplaced });
-  return { store, mediaFiles, opened, projectFiles };
+  return { store, mediaFiles, opened, projectFiles, located };
 }
 
 const sessionJson = () => JSON.parse(fs.readFileSync(path.join(folder, "session.json"), "utf8"));
@@ -104,15 +106,38 @@ describe("the last session", () => {
     assert.deepEqual(opened.sections, sections());
   });
 
-  test("a song that has gone says so", async () => {
-    const { store, mediaFiles } = setup();
+  test("a song that has gone: asked where it is; Cancel keeps the offer", async () => {
+    const { store, mediaFiles, located } = setup();
     const gone = path.join(music, "gone.wav");
     fs.writeFileSync(gone, "x");
     await store.write(sender, { mediaUrl: mediaFiles.share(gone), sections: sections(), unsaved: false });
     fs.rmSync(gone);
+    assert.deepEqual(await store.open(sender), { ok: false, canceled: true });
+    assert.deepEqual(located.asked, [["gone.wav", music]]);
+    assert.equal(store.summary({ id: 2 })?.name, "gone.wav", "still there, for any window");
+
+    located.answer = songFile; // renamed
     const opened = await store.open(sender);
-    assert.equal(opened.ok, false);
-    assert.match(opened.error, /gone\.wav.*any more/);
+    assert.equal(opened.ok, true);
+    assert.equal(opened.media.name, "song.wav");
+    assert.equal(mediaFiles.lookup(opened.media.url).path, songFile);
+    assert.deepEqual(opened.sections, sections(), "with the work on it");
+  });
+
+  test("a project moved or renamed since: asked where it is, and its unsaved changes come back", async () => {
+    const { store, mediaFiles, opened, located } = setup();
+    fs.writeFileSync(projectFile, "{}");
+    const url = mediaFiles.share(songFile, { project: projectFile });
+    await store.write(sender, { mediaUrl: url, sections: sections(), unsaved: true });
+    const moved = path.join(root, "renamed.ebee");
+    fs.renameSync(projectFile, moved);
+    assert.deepEqual(await store.open(sender), { ok: false, canceled: true });
+    assert.deepEqual(located.asked, [["work.ebee", music]]);
+    located.answer = moved;
+    const answer = await store.open(sender);
+    assert.deepEqual(opened, [moved]);
+    assert.equal(answer.changedSince, false);
+    assert.deepEqual(answer.session.marks, sections().marks);
   });
 
   test("a project's session names the project, and reopens it with the changes over it", async () => {

@@ -117,7 +117,16 @@ async function createHarness() {
   // promise there keeps that dialog up until it settles. Each counts as up
   // for its page meanwhile (`dialogsUp`, by webContents id), as main.js counts
   // the real ones.
-  const projectDialogs = { save: null, locate: null, network: null, choose: null, confirm: "discard", asked: [] };
+  const projectDialogs = {
+    save: null,
+    locate: null,
+    network: null,
+    choose: null,
+    changed: null,
+    replace: null,
+    confirm: "discard",
+    asked: [],
+  };
   const { createProjectFiles, handleProjects } = require(path.join(PROJECT, "electron", "project-files.js"));
   const dialogsUp = new Map();
   const answer = (kind) => async (sender, detail) => {
@@ -137,6 +146,8 @@ async function createHarness() {
     locate: answer("locate"),
     network: answer("network"), // (only for Windows' paths to another computer)
     confirm: answer("confirm"),
+    changed: answer("changed"), // "saveAs" | "replace" | "cancel" (null: cancel)
+    replace: answer("replace"), // true | false
     choose: answer("choose"), // File › Open in a Mac's menu bar
   };
   const projectState = new Map();

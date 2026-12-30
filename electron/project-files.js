@@ -21,7 +21,10 @@
 //                   renamed over the target, so a crash never leaves half a
 //                   file. With no path yet, the native Save dialog asks for one.
 //                   With one, it must be a project this window opened or
-//                   saved (ownProjects, below).
+//                   saved (ownProjects, below), and still the version it
+//                   knows: changed since, in another window or by another
+//                   program, the user is asked first (a save by itself,
+//                   `quiet`, only says so).
 //                   Opening, each blob is served by URL, as the media is.
 //   choose          File › Open in a Mac's menu bar (app-menu.js): the native
 //                   Open dialog, shown here. It keeps the file chosen for
@@ -38,11 +41,13 @@
 // opening or saving it: the main process remembers those, for each window,
 // and saves nowhere else. So a page that went wrong (a bug, or a page taken
 // over through a flaw in the browser) can't write over any other file.
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { pipeline } = require("stream/promises");
 const project = require("../src/project/format.js");
-const { sliceSize } = require("./media-files");
+const { NO_SPACE, diskProblem } = require("./fetch-file.js");
+const mediaFile = require("./media-files");
 const { networkHost, pathKey } = require("./paths");
 
 const HEADER_CHUNK = 64 * 1024;
@@ -51,32 +56,129 @@ const HEADER_CHUNK = 64 * 1024;
  * The header of the project file at `file` and where its media starts
  * (null if it isn't inside). Reads only as far as the header.
  * @param {string} file
- * @returns {Promise<{ text: string, mediaOffset: number | null, fileSize: number }>}
+ * @returns {Promise<Header>}
+ *
+ * @typedef {{ text: string, mediaOffset: number | null, fileSize: number }} Header
  */
-async function readHeader(file) {
+const readHeader = (file) => withFile(file, headerOf);
+
+/**
+ * @template T
+ * @param {string} file
+ * @param {(handle: fs.promises.FileHandle) => Promise<T>} work
+ * @returns {Promise<T>}
+ */
+async function withFile(file, work) {
   const handle = await fs.promises.open(file, "r");
   try {
-    const fileSize = (await handle.stat()).size;
-    const chunks = [];
-    let read = 0;
-    while (read < Math.min(fileSize, project.MAX_HEADER_BYTES)) {
-      const chunk = Buffer.alloc(Math.min(HEADER_CHUNK, project.MAX_HEADER_BYTES - read));
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, read);
-      if (bytesRead === 0) break;
-      const end = project.findHeaderEnd(chunk.subarray(0, bytesRead));
-      if (end !== -1) {
-        chunks.push(chunk.subarray(0, end));
-        return { text: Buffer.concat(chunks).toString("utf8"), mediaOffset: read + end + 1, fileSize };
-      }
-      chunks.push(chunk.subarray(0, bytesRead));
-      read += bytesRead;
-    }
-    if (read < fileSize) throw new project.ProjectFormatError("This isn't a EarBee project.");
-    return { text: Buffer.concat(chunks).toString("utf8"), mediaOffset: null, fileSize };
+    return await work(handle);
   } finally {
     await handle.close();
   }
 }
+
+/** @param {fs.promises.FileHandle} handle @returns {Promise<Header>} */
+async function headerOf(handle) {
+  const fileSize = (await handle.stat()).size;
+  const chunks = [];
+  let read = 0;
+  while (read < Math.min(fileSize, project.MAX_HEADER_BYTES)) {
+    const chunk = Buffer.alloc(Math.min(HEADER_CHUNK, project.MAX_HEADER_BYTES - read));
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, read);
+    if (bytesRead === 0) break;
+    const end = project.findHeaderEnd(chunk.subarray(0, bytesRead));
+    if (end !== -1) {
+      chunks.push(chunk.subarray(0, end));
+      return { text: Buffer.concat(chunks).toString("utf8"), mediaOffset: read + end + 1, fileSize };
+    }
+    chunks.push(chunk.subarray(0, bytesRead));
+    read += bytesRead;
+  }
+  if (read < fileSize) throw new project.ProjectFormatError("This isn't a EarBee project.");
+  return { text: Buffer.concat(chunks).toString("utf8"), mediaOffset: null, fileSize };
+}
+
+/* ---------- Which version of a project a file is ---------- */
+
+/**
+ * `stamp`: the file's time and size (media-files.js). `header`: its header's
+ * hash, which tells whether a file with another time really is another
+ * version (a sync program may only have copied it back); null if it has none.
+ * @typedef {{ stamp: string, size: number, header: string | null }} Version
+ */
+
+const hashOf = (text) => crypto.createHash("sha256").update(text).digest("hex");
+
+/** The version of the project at `file` now; null if it isn't there. @param {string} file @returns {Promise<Version | null>} */
+async function versionOf(file) {
+  try {
+    return await withFile(file, async (handle) => {
+      const stats = await handle.stat();
+      const header = await headerOf(handle).then(
+        ({ text }) => hashOf(text),
+        () => null,
+      );
+      return { stamp: mediaFile.stampOf(stats), size: stats.size, header };
+    });
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * The version at `file` now, if it isn't `known`; null when it is, or there
+ * is nothing there to lose.
+ * @param {string} file
+ * @param {Version} known
+ */
+async function changedSince(file, known) {
+  const stats = await fs.promises.stat(file).catch(() => null);
+  if (stats && mediaFile.stampOf(stats) === known.stamp) return null;
+  const now = await versionOf(file);
+  const same = now !== null && now.header !== null && now.header === known.header && now.size === known.size;
+  return same ? null : now;
+}
+
+/* ---------- The media and blobs inside a project ---------- */
+
+const MEDIA = Symbol("media");
+/**
+ * Where the media, if it's inside, and each blob are in a project file. Those
+ * that would be past its end are left out.
+ * @param {Header} header
+ * @returns {Map<string | symbol, { offset: number, size: number }>}
+ */
+function partsOf({ text, mediaOffset, fileSize }) {
+  const parts = new Map();
+  if (mediaOffset === null) return parts;
+  const { media, blobs } = project.parseProject(text);
+  // With blobs after it, the media ends at its size; before blobs, at the end of the file.
+  if (media.embedded)
+    parts.set(MEDIA, {
+      offset: mediaOffset,
+      size: Object.keys(blobs).length ? media.size : fileSize - mediaOffset,
+    });
+  for (const [id, { offset, size }] of Object.entries(blobs))
+    if (mediaOffset + offset + size <= fileSize) parts.set(id, { offset: mediaOffset + offset, size });
+  return parts;
+}
+
+/**
+ * How `part` of a project is told from what another version of the file has
+ * there, and found in it (media-files.js, sliceCheck).
+ * @param {fs.promises.FileHandle} handle
+ * @param {string | symbol} part
+ * @param {{ offset: number, size: number }} place
+ */
+const checkFor = (handle, part, place) =>
+  mediaFile.sliceCheck(handle, place, async (changed) => {
+    try {
+      return partsOf(await headerOf(changed)).get(part) ?? null;
+    } catch {
+      return null; // not a project any more
+    }
+  });
 
 /**
  * Where a linked project's media may be, in the order to try: where it was
@@ -109,6 +211,14 @@ function mediaCandidates(projectFile, media, platform = process.platform) {
     else if (host) elsewhere.push({ file, host }); // ("": a device, never a song)
   }
   return { here, elsewhere };
+}
+
+async function isFolder(file) {
+  try {
+    return (await fs.promises.stat(file)).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 async function isFile(file) {
@@ -146,6 +256,10 @@ async function replaceFile(from, to) {
  * @property {(sender: any, name: string, host: string) => Promise<"look" | "choose" | "cancel">} [network] The
  *   media is on another computer, `host`: look there, choose the file, or don't open.
  * @property {(sender: any, name: string) => Promise<"save" | "discard" | "cancel">} confirm Unsaved changes: what to do.
+ * @property {(sender: any, name: string) => Promise<"saveAs" | "replace" | "cancel" | null>} changed The project
+ *   was changed since this window opened it: what to do.
+ * @property {(sender: any, name: string) => Promise<boolean | null>} replace Save as, to a name typed without
+ *   .ebee: whether to replace the project that has it.
  * @property {(sender: any) => Promise<string | null>} [choose] Open: a song, video or project, or null if canceled.
  */
 
@@ -159,17 +273,20 @@ async function replaceFile(from, to) {
 function createProjectFiles({ mediaFiles, dialogs, appVersion, platform = process.platform }) {
   let saving = /** @type {Promise<unknown>} */ (Promise.resolve()); // the save going, if any (save())
 
-  // The projects each window (its webContents) has opened or saved, as
-  // pathKey()s: the only files save() writes to without asking. More than
-  // one, so a page that kept its project after another failed to open
-  // can still save it. Gone with the window (a WeakMap).
-  /** @type {WeakMap<object, Set<string>>} */
+  // The projects each window (its webContents) has opened or saved, by
+  // pathKey(), and the version it knows: the only files save() writes to
+  // without asking, while they are that version. More than one, so a page
+  // that kept its project after another failed to open can still save it.
+  // Gone with the window (a WeakMap).
+  /** @type {WeakMap<object, Map<string, Version>>} */
   const ownProjects = new WeakMap();
-  const own = (sender, file) => {
-    if (!ownProjects.has(sender)) ownProjects.set(sender, new Set());
-    ownProjects.get(sender)?.add(pathKey(file));
+  /** @param {object} sender @param {string} file @param {Version} version */
+  const own = (sender, file, version) => {
+    if (!ownProjects.has(sender)) ownProjects.set(sender, new Map());
+    ownProjects.get(sender)?.set(pathKey(file), version);
   };
-  const isOwn = (sender, file) => ownProjects.get(sender)?.has(pathKey(file)) === true;
+  /** @param {object} sender @param {string} file */
+  const ownVersion = (sender, file) => ownProjects.get(sender)?.get(pathKey(file));
 
   // The media `mediaUrl` names, and whether a project can link to it.
   function sourceOf(mediaUrl, embed) {
@@ -183,61 +300,118 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion, platform = proces
     return { source, linkable };
   }
 
+  // The media to copy into a project, open; or why it can't be.
+  async function openToCopy(source) {
+    try {
+      return await mediaFile.open(source);
+    } catch (error) {
+      if (error instanceof mediaFile.SliceGoneError)
+        throw new project.ProjectFormatError(
+          `“${path.basename(source.path)}” was replaced by a version without the song or video that's open, so it can't be saved from here.`,
+        );
+      if (error.code !== "ENOENT") throw error;
+      throw new project.ProjectFormatError(
+        source.size === null
+          ? `“${source.name}” isn't in ${path.dirname(source.path)} any more, so it can't go inside the project. Put it back, or use Save as to save a project that links to it.`
+          : `“${path.basename(source.path)}”, which has the song or video inside, isn't in ${path.dirname(source.path)} any more. Put it back, then save again.`,
+      );
+    }
+  }
+
   /**
+   * Writes a project. `known`: the version of `file` to replace; if there's
+   * another one there, nothing is written, and it's answered as `changed`.
+   * Without `known`, whatever is there is replaced.
    * @param {{ file: string, mediaUrl: string, embed: boolean, duration: number, sections: object }} request
+   * @param {Version} [known]
    */
-  async function saveNow({ file: target, mediaUrl, embed, duration, sections }) {
+  async function saveNow({ file: target, mediaUrl, embed, duration, sections }, known) {
     // Looked up now, in its turn: a save before it may have moved the media.
     const { source, linkable } = sourceOf(mediaUrl, embed);
     if (path.resolve(target) === path.resolve(source.path) && linkable)
       throw new project.ProjectFormatError("A project can't be saved over its own song or video.");
 
-    const size = await sliceSize(source);
-    const media = {
-      name: source.name,
-      path: embed ? null : source.path,
-      relativePath: embed ? null : path.relative(path.dirname(target), source.path),
-      size,
-      duration,
-      embedded: embed,
-    };
-    // The sections' binary data goes after the media, each at its place.
-    const { sections: plain, blobs } = project.extractBlobs(sections);
-    let at = embed ? size : 0;
-    const places = Object.fromEntries(
-      blobs.map(({ id, bytes }) => {
-        const place = { offset: at, size: bytes.byteLength };
-        at += bytes.byteLength;
-        return [id, place];
-      }),
-    );
-    const header = project.serializeProject({ media, sections: plain, blobs: places, appVersion });
-    const headerBytes = Buffer.from(header, "utf8");
-
-    const temporary = `${target}.${process.pid}-${Date.now()}.tmp`;
+    // Open from here on: one version of it, whatever happens to the file.
+    const copied = embed ? await openToCopy(source) : null;
     try {
-      await fs.promises.writeFile(temporary, headerBytes);
-      if (embed || blobs.length) await fs.promises.appendFile(temporary, Buffer.from([project.MEDIA_SEPARATOR]));
-      if (embed && size > 0) {
-        await pipeline(
-          fs.createReadStream(source.path, { start: source.offset, end: source.offset + size - 1 }),
-          fs.createWriteStream(temporary, { flags: "a" }),
-        );
-      }
-      for (const { bytes } of blobs) await fs.promises.appendFile(temporary, bytes);
-      await replaceFile(temporary, target);
-    } catch (error) {
-      await fs.promises.rm(temporary, { force: true });
-      throw error;
+      const changed = known && (await changedSince(target, known));
+      if (changed) return { ok: false, changed };
+      return await writeNow();
+    } finally {
+      await copied?.handle.close();
     }
-    // The page goes on reading its media by the same URL; once it's
-    // inside the new file, from there (the old one may have been replaced).
-    // Then it is only inside a project, and a later save can't link to it.
-    if (embed) mediaFiles.update(mediaUrl, { path: target, offset: headerBytes.length + 1, size, name: source.name });
-    // Either way, it's this project's song or video now (the last session,
-    // session-store.js, comes back to the project).
-    mediaFiles.belongsTo(mediaUrl, target);
-    return { ok: true, path: target, name: path.basename(target), embedded: embed, linkable: linkable && !embed };
+
+    async function writeNow() {
+      // (Only noted when the project links to it: a file that has gone is as it was opened.)
+      const size = copied?.size ?? source.fileSize ?? 0;
+      const media = {
+        name: source.name,
+        path: embed ? null : source.path,
+        relativePath: embed ? null : path.relative(path.dirname(target), source.path),
+        size,
+        duration,
+        embedded: embed,
+      };
+      // The sections' binary data goes after the media, each at its place.
+      const { sections: plain, blobs } = project.extractBlobs(sections);
+      let at = embed ? size : 0;
+      const places = Object.fromEntries(
+        blobs.map(({ id, bytes }) => {
+          const place = { offset: at, size: bytes.byteLength };
+          at += bytes.byteLength;
+          return [id, place];
+        }),
+      );
+      const header = project.serializeProject({ media, sections: plain, blobs: places, appVersion });
+      const headerBytes = Buffer.from(header, "utf8");
+
+      const temporary = `${target}.${process.pid}-${Date.now()}.tmp`;
+      try {
+        await fs.promises.writeFile(temporary, headerBytes);
+        if (embed || blobs.length) await fs.promises.appendFile(temporary, Buffer.from([project.MEDIA_SEPARATOR]));
+        if (copied && size > 0) {
+          await pipeline(
+            copied.handle.createReadStream({ start: copied.offset, end: copied.offset + size - 1, autoClose: false }),
+            fs.createWriteStream(temporary, { flags: "a" }),
+          );
+        }
+        await copied?.handle.close(); // (it may be the file to replace: Windows needs it closed)
+        for (const { bytes } of blobs) await fs.promises.appendFile(temporary, bytes);
+        const place = { offset: headerBytes.length + 1, size };
+        const written = await withFile(temporary, async (handle) => {
+          const stats = await handle.stat();
+          return {
+            version: { stamp: mediaFile.stampOf(stats), size: stats.size, header: hashOf(header) },
+            check: embed ? await checkFor(handle, MEDIA, place) : undefined,
+          };
+        });
+        // Changed while this was being written: it stays.
+        const changed = known && (await changedSince(target, known));
+        if (changed) {
+          await fs.promises.rm(temporary, { force: true });
+          return { ok: false, changed };
+        }
+        await replaceFile(temporary, target);
+        // The page goes on reading its media by the same URL; once it's
+        // inside the new file, from there (the old one may have been replaced).
+        // Then it is only inside a project, and a later save can't link to it.
+        if (embed) mediaFiles.update(mediaUrl, { path: target, ...place, name: source.name, check: written.check });
+        // Either way, it's this project's song or video now (the last session,
+        // session-store.js, comes back to the project).
+        mediaFiles.belongsTo(mediaUrl, target);
+        return {
+          saved: { ok: true, path: target, name: path.basename(target), embedded: embed, linkable: linkable && !embed },
+          version: written.version,
+        };
+      } catch (error) {
+        await fs.promises.rm(temporary, { force: true });
+        if (error.code === "ENOENT" && !(await isFolder(path.dirname(target))))
+          throw new project.ProjectFormatError(
+            `The folder ${path.dirname(target)} isn't there any more. Use Save as to save the project somewhere else.`,
+          );
+        throw error;
+      }
+    }
   }
 
   async function findLinkedMedia(sender, projectFile, media) {
@@ -256,6 +430,21 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion, platform = proces
     return { file: located, relinked: true };
   }
 
+  // Save as: where, from the native dialog. A name typed without .ebee gets
+  // it here, after the dialog asked about replacing what has the name as
+  // typed: so a project that has the full one is asked about here.
+  async function askWhere(sender, request) {
+    const { source } = sourceOf(request.mediaUrl, request.embed);
+    let offered = path.join(path.dirname(source.path), projectNameFor(source.name));
+    for (;;) {
+      const typed = await dialogs.save(sender, offered);
+      if (!typed) return null;
+      const file = withExtension(typed);
+      if (file === typed || !(await isFile(file)) || (await dialogs.replace(sender, path.basename(file)))) return file;
+      offered = file;
+    }
+  }
+
   return {
     /**
      * Opens the project at `file`: its sections, and its media's URL.
@@ -264,28 +453,34 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion, platform = proces
      */
     async open(sender, file) {
       if (!project.isProjectName(file)) throw new project.ProjectFormatError("This isn't a EarBee project.");
-      const header = await readHeader(file);
-      const { media, sections: saved, blobs } = project.parseProject(header.text);
-      const payload = header.mediaOffset; // where the media and blobs start
-      // Each blob, as a slice of the project to read it from.
-      const sections = project.attachBlobs(saved, (id) => {
-        const place = blobs[id];
-        if (!place || payload === null || payload + place.offset + place.size > header.fileSize) return null;
+      const { header, parts, version } = await withFile(file, async (handle) => {
+        const stats = await handle.stat();
+        const header = await headerOf(handle);
+        // The media and each blob inside, to serve as slices of the project.
+        /** @type {Map<string | symbol, { offset: number, size: number, check: import("./media-files").SliceCheck }>} */
+        const parts = new Map();
+        for (const [part, place] of partsOf(header))
+          parts.set(part, { ...place, check: await checkFor(handle, part, place) });
         return {
-          url: mediaFiles.share(file, { offset: payload + place.offset, size: place.size, name: id }),
-          size: place.size,
+          header,
+          parts,
+          version: { stamp: mediaFile.stampOf(stats), size: stats.size, header: hashOf(header.text) },
         };
       });
+      const { media, sections: saved } = project.parseProject(header.text);
+      // Each blob, as a slice of the project to read it from.
+      const sections = project.attachBlobs(saved, (id) => {
+        const place = parts.get(id);
+        return place ? { url: mediaFiles.share(file, { ...place, name: id }), size: place.size } : null;
+      });
       const opened = { ok: true, path: file, name: path.basename(file), sections, embedded: media.embedded };
-      own(sender, file);
+      own(sender, file, version);
       // The media inside is served as a slice of the project; a linked file whole.
       if (media.embedded) {
-        if (payload === null)
+        const place = parts.get(MEDIA);
+        if (!place)
           throw new project.ProjectFormatError("This project should have its song or video inside, but it's missing.");
-        // With blobs after it, the media ends at its size; before blobs, at the end of the file.
-        const size = Object.keys(blobs).length ? media.size : header.fileSize - payload;
-        const slice = { offset: payload, size, name: media.name, project: file };
-        const url = mediaFiles.share(file, slice);
+        const url = mediaFiles.share(file, { ...place, name: media.name, project: file });
         return { ...opened, media: { name: media.name, url }, linkable: false, relinked: false };
       }
       const found = await findLinkedMedia(sender, file, media);
@@ -306,26 +501,57 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion, platform = proces
      * played (from share()); `file` is where to write, or null to ask,
      * which is done first, so a Save dialog left open holds up no other
      * window's saves. A `file` given must be a project this window opened
-     * or saved (ownProjects).
+     * or saved (ownProjects); if it was changed since, by another window or
+     * program, the user is asked what to do, or, with `quiet` (a save by
+     * itself), it's only answered.
      * @param {any} sender
-     * @param {{ file: string | null, mediaUrl: string, embed: boolean, duration: number, sections: object }} request
+     * @param {{ file: string | null, mediaUrl: string, embed: boolean, duration: number, sections: object,
+     *   quiet?: boolean }} request
      */
     async save(sender, request) {
       let file = request.file;
-      if (file && (!project.isProjectName(file) || !isOwn(sender, file)))
+      if (file && (!project.isProjectName(file) || !ownVersion(sender, file)))
         throw new project.ProjectFormatError("EarBee can only save over the project that's open. Use Save as.");
-      if (!file) {
-        const { source } = sourceOf(request.mediaUrl, request.embed);
-        const chosen = await dialogs.save(sender, path.join(path.dirname(source.path), projectNameFor(source.name)));
-        if (!chosen) return { ok: false, canceled: true };
-        file = withExtension(chosen);
+      /** @type {Version | undefined} */
+      let agreed; // the version the user agreed to replace
+      for (;;) {
+        const chosen = !file; // in the Save dialog, which asked about replacing what's there
+        file ??= await askWhere(sender, request);
+        if (!file) return { ok: false, canceled: true };
+        const target = file;
+        const turn = saving.then(async () => {
+          const result = await saveNow(
+            { ...request, file: target },
+            chosen ? undefined : (agreed ?? ownVersion(sender, target)),
+          );
+          if (result.saved) own(sender, target, result.version);
+          return result;
+        });
+        saving = turn.catch(() => {});
+        const { saved, changed } = await turn;
+        if (saved) return saved;
+
+        const name = path.basename(target);
+        if (request.quiet)
+          return {
+            ok: false,
+            error: `“${name}” was changed in another window or by another program since you opened it. Save it yourself to choose what to do.`,
+          };
+        const choice = (await dialogs.changed(sender, name)) ?? "cancel";
+        if (choice === "cancel") return { ok: false, canceled: true };
+        if (choice === "saveAs") file = null;
+        else agreed = changed;
       }
-      const turn = saving.then(() => saveNow({ ...request, file }));
-      saving = turn.catch(() => {});
-      const saved = await turn;
-      own(sender, saved.path);
-      return saved;
     },
+
+    /**
+     * Where `name`, last in `folder`, is now: asked, or null (the last
+     * session's song or project, session-store.js).
+     * @param {any} sender
+     * @param {string} name
+     * @param {string} folder
+     */
+    locate: (sender, name, folder) => dialogs.locate(sender, name, folder),
   };
 }
 
@@ -341,7 +567,9 @@ async function answer(work) {
         ? "That file isn't there any more."
         : error?.code === "EACCES" || error?.code === "EPERM"
           ? "EarBee isn't allowed to write there."
-          : String(error?.message ?? error);
+          : diskProblem(error) === NO_SPACE
+            ? NO_SPACE
+            : String(error?.message ?? error);
     return { ok: false, error: message };
   }
 }
@@ -412,6 +640,7 @@ function handleProjects(
         embed: request?.embed === true,
         duration: Number(request?.duration) || 0,
         sections: request?.sections && typeof request.sections === "object" ? request.sections : {},
+        quiet: request?.quiet === true,
       });
       if (saved.ok) recentFiles.add("projects", saved.path);
       // A project links to it now: kept (main.js: an unsaved download no more).

@@ -229,11 +229,23 @@ module.exports = async function (h) {
   fs.rmSync(gone);
   await reopen();
   check(
-    "last session: a song that has gone says so",
-    /gone\.wav.*any more/.test(await js(`__message()?.text ?? ""`)) && !(await js(`welcome.hidden`)),
-    await js(`__message()?.text ?? ""`),
+    "last session: a song that has gone is asked about; Cancel stays on the welcome screen",
+    projectDialogs.asked.at(-1)?.join() === "locate,gone.wav" &&
+      (await js(`__message()?.text ?? ""`)) === "" &&
+      !(await js(`welcome.hidden`)),
+    JSON.stringify(projectDialogs.asked.at(-1)),
   );
   check("…and the offer stays", (await offer())?.name === "gone.wav");
+  projectDialogs.locate = path.join(folder, "found.wav");
+  fs.copyFileSync(path.join(FIXTURES, "tone.wav"), projectDialogs.locate);
+  await reopen();
+  check(
+    "…and once it's found, it opens with the work on it",
+    (await js(`fileName.textContent`)) === "found.wav" && (await markCount()) === 1,
+    JSON.stringify({ file: await js(`fileName.textContent`), marks: await markCount() }),
+  );
+  projectDialogs.locate = null;
+  await welcomeAgain();
   await js(`welcomeSession.querySelector(".recent-remove").click()`);
   await sleep(300);
   check("last session: × forgets it", (await offer()) === null && kept() === null);

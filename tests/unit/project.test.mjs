@@ -20,7 +20,13 @@ import {
 
 const require = createRequire(import.meta.url);
 const { createMediaFiles } = require("../../electron/media-files.js");
-const { createProjectFiles, mediaCandidates, projectNameFor, readHeader } = require("../../electron/project-files.js");
+const {
+  answer,
+  createProjectFiles,
+  mediaCandidates,
+  projectNameFor,
+  readHeader,
+} = require("../../electron/project-files.js");
 
 const MEDIA = { name: "song.mp3", path: "/music/song.mp3", relativePath: "../music/song.mp3", size: 10, duration: 2 };
 
@@ -122,12 +128,14 @@ describe("main process", () => {
   fs.writeFileSync(mediaFile, bytes);
 
   // The dialogs answer what a test sets in `answers`.
-  const answers = { save: null, locate: null, asked: [] };
+  const answers = { save: null, locate: null, changed: null, replace: null, asked: [] };
   const dialogs = {
     save: async (_sender, defaultPath) => (answers.asked.push(["save", defaultPath]), answers.save),
     open: async () => null,
     locate: async (_sender, name) => (answers.asked.push(["locate", name]), answers.locate),
     confirm: async () => "cancel",
+    changed: async (_sender, name) => (answers.asked.push(["changed", name]), answers.changed),
+    replace: async (_sender, name) => (answers.asked.push(["replace", name]), answers.replace),
   };
   const mediaFiles = createMediaFiles();
   const projects = createProjectFiles({ mediaFiles, dialogs, appVersion: "9.9.9" });
@@ -435,5 +443,266 @@ describe("main process", () => {
 
     // Even one it opened, only as a project (a name that isn't .ebee can't have been opened).
     await assert.rejects(projects.save(opener, { ...request, file: mediaFile }), /Use Save as/);
+  });
+
+  /* ---------- The project's file changed since it was opened ---------- */
+
+  describe("one project in two windows, or changed by another program", () => {
+    const stems = (first) => ({
+      version: 1,
+      stems: {
+        codec: "opus",
+        audio: { bass: new Uint8Array(200_000).fill(first), drums: Uint8Array.from({ length: 70 }, (_, i) => i) },
+      },
+    });
+    const withMarks = (label, count = 3) => ({
+      marks: {
+        version: 1,
+        marks: Array.from({ length: count }, (_, i) => ({ id: `m${i}`, start: i, end: null, label, color: "amber" })),
+      },
+      stems: stems(7),
+    });
+    const labels = async (file) => parseProject((await readHeader(file)).text).sections.marks.marks.map((m) => m.label);
+    let count = 0;
+    // A project with its song (its only copy) and stems inside, opened in two windows.
+    async function twoWindows() {
+      const song = path.join(folder, `only-${++count}.m4a`);
+      const content = Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * i + count) % 251));
+      fs.writeFileSync(song, content);
+      const target = path.join(folder, `shared-${count}.ebee`);
+      const request = { mediaUrl: mediaFiles.share(song), embed: true, duration: 2 };
+      await saveAs(target, { ...request, sections: { ...withMarks("first", 1) } }, { id: 10 });
+      fs.rmSync(song);
+      const [a, b] = [{ id: 11 }, { id: 12 }];
+      const [inA, inB] = [await projects.open(a, target), await projects.open(b, target)];
+      const save = (sender, opened, sections, more = {}) =>
+        projects.save(sender, {
+          file: target,
+          mediaUrl: opened.media.url,
+          embed: true,
+          duration: 2,
+          sections,
+          ...more,
+        });
+      answers.asked.length = 0;
+      return { target, content, a, b, inA, inB, save };
+    }
+    const intact = async (target, content) => {
+      const again = await projects.open({ id: 13 }, target);
+      assert.ok((await body(again.media.url)).equals(content), "the song is the same");
+      const audio = again.sections.stems.stems.audio;
+      assert.ok((await body(audio.bass.url)).equals(Buffer.alloc(200_000, 7)), "the stems are the same");
+      assert.equal((await body(audio.drums.url)).length, 70);
+    };
+
+    test("both save: asked first; the song and stems stay byte for byte, and both windows go on reading them", async () => {
+      const { target, content, a, b, inA, inB, save } = await twoWindows();
+      assert.equal((await save(b, inB, withMarks("B", 40))).ok, true);
+      assert.deepEqual(answers.asked, [], "B's file was as it knew it");
+      assert.ok((await body(inA.media.url)).equals(content), "A goes on reading the song");
+      assert.ok((await body(inA.media.url, "bytes=1000-1999")).equals(content.subarray(1000, 2000)));
+      const bass = inA.sections.stems.stems.audio.bass.url;
+      assert.ok((await body(bass)).equals(Buffer.alloc(200_000, 7)), "…and the stems");
+
+      answers.changed = "replace";
+      assert.equal((await save(a, inA, withMarks("A"))).ok, true);
+      assert.deepEqual(answers.asked, [["changed", path.basename(target)]]);
+      assert.deepEqual(await labels(target), ["A", "A", "A"]);
+      await intact(target, content);
+      assert.ok((await body(inB.media.url)).equals(content), "B goes on reading the song");
+
+      // Each knows its own save: again without a question.
+      answers.asked.length = 0;
+      assert.equal((await save(a, inA, withMarks("A2"))).ok, true);
+      assert.deepEqual(answers.asked, []);
+    });
+
+    test("Cancel leaves the other's version; Save as puts this one somewhere else", async () => {
+      const { target, content, a, b, inA, inB, save } = await twoWindows();
+      await save(b, inB, withMarks("B"));
+      answers.changed = "cancel";
+      assert.deepEqual(await save(a, inA, withMarks("A")), { ok: false, canceled: true });
+      assert.deepEqual(await labels(target), ["B", "B", "B"]);
+
+      answers.changed = "saveAs";
+      answers.save = path.join(folder, `elsewhere-${count}.ebee`);
+      const saved = await save(a, inA, withMarks("A"));
+      assert.equal(saved.path, answers.save);
+      assert.deepEqual(await labels(target), ["B", "B", "B"]);
+      assert.deepEqual(await labels(answers.save), ["A", "A", "A"]);
+      await intact(answers.save, content);
+    });
+
+    test("a save by itself never asks and never replaces it", async () => {
+      const { target, a, b, inA, inB, save } = await twoWindows();
+      await save(b, inB, withMarks("B"));
+      answers.changed = "replace";
+      const saved = await save(a, inA, withMarks("A"), { quiet: true });
+      assert.equal(saved.ok, false);
+      assert.ok(!saved.canceled);
+      assert.match(saved.error, /was changed/);
+      assert.deepEqual(answers.asked, []);
+      assert.deepEqual(await labels(target), ["B", "B", "B"]);
+    });
+
+    test("replaced by a version with another song: nothing is read from it, and the save is refused", async () => {
+      const { target, content, a, inA, save } = await twoWindows();
+      const other = path.join(folder, `other-${count}.m4a`);
+      fs.writeFileSync(other, Buffer.from(content).reverse()); // as long, but not it
+      const theirs = path.join(folder, `theirs-${count}.ebee`);
+      await saveAs(
+        theirs,
+        { mediaUrl: mediaFiles.share(other), embed: true, duration: 2, sections: withMarks("theirs") },
+        { id: 14 },
+      );
+      fs.renameSync(theirs, target);
+      const before = fs.readFileSync(target);
+      assert.equal((await mediaFiles.respond(new Request(inA.media.url))).status, 404);
+      answers.changed = "replace";
+      await assert.rejects(save(a, inA, withMarks("A")), /song or video/);
+      assert.ok(fs.readFileSync(target).equals(before), "left as it was");
+      assert.deepEqual(
+        fs.readdirSync(folder).filter((name) => name.endsWith(".tmp")),
+        [],
+      );
+    });
+
+    test("only its time changed (copied back by a sync program): no question", async () => {
+      const { target, content, a, inA, save } = await twoWindows();
+      const later = new Date(Date.now() + 60_000);
+      fs.utimesSync(target, later, later);
+      assert.equal((await save(a, inA, withMarks("A"))).ok, true);
+      assert.deepEqual(answers.asked, []);
+      await intact(target, content);
+    });
+
+    test("changed while the save was being written: asked then, not replaced", async () => {
+      const { target, a, b, inA, inB, save } = await twoWindows();
+      await save(b, inB, withMarks("B"));
+      const theirs = fs.readFileSync(target);
+      answers.changed = "replace";
+      await save(a, inA, withMarks("A")); // A knows the file now
+      answers.asked.length = 0;
+      answers.changed = "cancel";
+      const { appendFile } = fs.promises;
+      fs.promises.appendFile = async (...args) => {
+        fs.promises.appendFile = appendFile;
+        fs.writeFileSync(target, theirs); // meanwhile
+        return appendFile(...args);
+      };
+      try {
+        assert.deepEqual(await save(a, inA, withMarks("A3", 5)), { ok: false, canceled: true });
+      } finally {
+        fs.promises.appendFile = appendFile;
+      }
+      assert.deepEqual(answers.asked, [["changed", path.basename(target)]]);
+      assert.ok(fs.readFileSync(target).equals(theirs));
+      assert.deepEqual(
+        fs.readdirSync(folder).filter((name) => name.endsWith(".tmp")),
+        [],
+      );
+    });
+
+    test("a linked project too; one that was deleted is simply written again", async () => {
+      const target = path.join(folder, "linked-twice.ebee");
+      const request = { mediaUrl: mediaFiles.share(mediaFile), embed: false, duration: 2, sections };
+      const [a, b] = [{ id: 21 }, { id: 22 }];
+      await saveAs(target, request, a);
+      await projects.open(b, target);
+      await projects.save(b, { ...request, file: target, sections: { marks: { version: 1, marks: [] } } });
+      const theirs = fs.readFileSync(target, "utf8");
+      answers.changed = "cancel";
+      assert.equal((await projects.save(a, { ...request, file: target })).canceled, true);
+      assert.equal(fs.readFileSync(target, "utf8"), theirs);
+      fs.rmSync(target);
+      answers.asked.length = 0;
+      assert.equal((await projects.save(a, { ...request, file: target })).ok, true);
+      assert.deepEqual(answers.asked, []);
+    });
+  });
+
+  test("Save as, the name typed without .ebee: asked before replacing the project it turns out to be", async () => {
+    const target = path.join(folder, "Take five.ebee");
+    fs.writeFileSync(target, "someone's work");
+    const bare = path.join(folder, "Take five");
+    const other = path.join(folder, "Take six");
+    const request = { file: null, mediaUrl: mediaFiles.share(mediaFile), embed: false, duration: 2, sections };
+    const typed = [bare, other];
+    const before = dialogs.save;
+    dialogs.save = async (_sender, offered) => (answers.asked.push(["save", offered]), typed.shift() ?? null);
+    answers.asked.length = 0;
+    try {
+      answers.replace = false; // No: the Save dialog again, at that name
+      const saved = await projects.save(page, request);
+      assert.equal(saved.path, `${other}.ebee`);
+      assert.deepEqual(answers.asked.slice(1), [
+        ["replace", "Take five.ebee"],
+        ["save", target],
+      ]);
+      assert.equal(fs.readFileSync(target, "utf8"), "someone's work");
+
+      typed.push(bare);
+      answers.replace = true;
+      assert.equal((await projects.save(page, request)).path, target);
+      assert.equal(parseProject(fs.readFileSync(target, "utf8")).media.path, mediaFile);
+
+      // Typed in full: the system's dialog has asked already.
+      answers.asked.length = 0;
+      typed.push(target);
+      await projects.save(page, request);
+      assert.deepEqual(
+        answers.asked.map(([what]) => what),
+        ["save"],
+      );
+    } finally {
+      dialogs.save = before;
+    }
+  });
+
+  /* ---------- The song's file has gone ---------- */
+
+  test("the song renamed or unplugged: a project linking to it is saved all the same", async () => {
+    const song = path.join(folder, "renamed.m4a");
+    fs.writeFileSync(song, bytes);
+    const mediaUrl = mediaFiles.share(song);
+    const target = path.join(folder, "renamed.ebee");
+    const request = { mediaUrl, embed: false, duration: 2, sections };
+    fs.rmSync(song);
+    await saveAs(target, request); // never saved before
+    assert.equal((await projects.save(page, { ...request, file: target })).ok, true, "and again");
+    const { media } = parseProject(fs.readFileSync(target, "utf8"));
+    assert.deepEqual([media.path, media.size], [song, 300]);
+
+    // It can't go inside, and the message says which file, and where it was.
+    await assert.rejects(
+      saveAs(path.join(folder, "inside-gone.ebee"), { ...request, embed: true }),
+      (error) =>
+        error instanceof ProjectFormatError && error.message.includes("renamed.m4a") && error.message.includes(folder),
+    );
+    assert.ok(!fs.existsSync(path.join(folder, "inside-gone.ebee")));
+  });
+
+  test("the project's folder has gone, or the disk is full: said plainly", async () => {
+    const stick = path.join(folder, "stick");
+    fs.mkdirSync(stick);
+    const target = path.join(stick, "on-stick.ebee");
+    const request = { mediaUrl: mediaFiles.share(mediaFile), embed: false, duration: 2, sections };
+    await saveAs(target, request);
+    fs.rmSync(stick, { recursive: true });
+    await assert.rejects(
+      projects.save(page, { ...request, file: target }),
+      (error) => error instanceof ProjectFormatError && error.message.includes(stick) && /Save as/.test(error.message),
+    );
+
+    const { error } = console;
+    console.error = () => {};
+    try {
+      const full = await answer(async () => {
+        throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC", syscall: "write" });
+      });
+      assert.match(full.error, /^There's no space left on the disk/);
+    } finally {
+      console.error = error;
+    }
   });
 });

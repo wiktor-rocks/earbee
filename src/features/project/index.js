@@ -216,7 +216,8 @@ function commitTyping() {
 // another save) or a project's are loading, or while any save or the Save As
 // dialog is going: it tries again a moment later.
 // Quietly: the • going away says it's saved. A failure is shown once,
-// not again for each change after it. Opening something else or closing
+// not again for each change after it; so is a project changed since by
+// another window or program, which only Save, asking, replaces. Opening something else or closing
 // saves without asking; if that save fails, they ask after all, so a
 // project that can't be saved (a full disk, an unplugged stick) can still
 // be left.
@@ -525,7 +526,8 @@ let savesGoing = 0;
 /**
  * Writes the project, after any save still going. `where`: OPEN_PROJECT
  * (where it is, as it is, when this save's turn comes) or a new place
- * (`file` null: the user picks it). Resolves true once it's saved.
+ * (`file` null: the user picks it). Resolves true once it's saved, null if
+ * the user canceled, false if there was nothing to save.
  * `quiet` (saving by itself, or before something else opens): no
  * notification.
  * @param {typeof OPEN_PROJECT | { file: string | null, embed: boolean }} where
@@ -565,9 +567,10 @@ async function writeNow(where, { quiet = false }) {
     embed,
     duration: player.transport.duration,
     sections,
+    quiet, // changed since by another window or program: an error, not a question
   });
   if (!result.ok) {
-    if (result.canceled) return false;
+    if (result.canceled) return null;
     throw new AppError(`Couldn't save the project: ${result.error}`);
   }
   if (mine !== sessionNumber) return true; // saved; but something else is open now
@@ -695,7 +698,10 @@ export function bindProject() {
         return;
       }
       try {
-        if (await writeProject(OPEN_PROJECT)) bridge.close();
+        const saved = await writeProject(OPEN_PROJECT);
+        if (saved) bridge.close();
+        else if (saved === null)
+          return; // canceled: the window stays
         else if (!hasAudio())
           bridge.close(); // nothing to save
         else bridge.saveFailed();

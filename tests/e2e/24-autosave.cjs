@@ -392,6 +392,48 @@ module.exports = async function (h) {
   projectDialogs.confirm = "cancel";
   await setAutosave(true);
 
+  /* ---------- Changed by another program ---------- */
+
+  const synced = path.join(folder, "synced.ebee");
+  await open(song("synced.wav"));
+  await ensurePaused();
+  await saveAs(synced);
+  await addMark(1);
+  await waitOut();
+  const changedByThem = JSON.parse(fs.readFileSync(synced, "utf8"));
+  changedByThem.sections.marks.marks = [];
+  fs.writeFileSync(synced, JSON.stringify(changedByThem)); // as a sync program would
+  const askedUntilThen = projectDialogs.asked.length;
+  await addMark(2);
+  await waitOut();
+  const syncedMessage = await js(`__message().text`);
+  check(
+    "autosave: a project changed since it was opened isn't replaced, and nothing is asked: it says so, the • stays",
+    marksIn(synced) === 0 &&
+      (await unsaved()) &&
+      /“synced\.ebee” was changed/.test(syncedMessage) &&
+      projectDialogs.asked.length === askedUntilThen,
+    JSON.stringify({ marks: marksIn(synced), title: await title(), syncedMessage }),
+  );
+  // Closing: it asks, and Cancel keeps the window, with no second question.
+  projectDialogs.changed = "cancel";
+  closeReplies.length = 0;
+  askToClose();
+  await sleep(600);
+  check(
+    "…closing asks what to do with it; Cancel keeps the window open",
+    projectDialogs.asked.at(-1)?.[0] === "changed" && closeReplies.length === 0 && marksIn(synced) === 0,
+    JSON.stringify({ asked: projectDialogs.asked.at(-1), closeReplies }),
+  );
+  projectDialogs.changed = "replace";
+  await js(`saveButton.click()`);
+  await sleep(600);
+  check("…Save, Replace: saved", marksIn(synced) === 2 && !(await unsaved()), await title());
+  await addMark(3);
+  await waitOut();
+  check("…and it saves itself again", marksIn(synced) === 3 && !(await unsaved()), await title());
+  projectDialogs.changed = null;
+
   /* ---------- Stems ---------- */
 
   memory.available = 16e9; // as topic 21: pretend there's plenty

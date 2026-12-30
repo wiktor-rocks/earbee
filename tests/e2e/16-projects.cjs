@@ -415,6 +415,57 @@ module.exports = async function (h) {
   check("undoing the half time after reopening: 120 BPM", (await chipText()) === "♩ 120 BPM", await chipText());
   check("…an unsaved change", await unsaved(), await title());
 
+  // Changed by another program (or window) while it's open: Ctrl+S asks.
+  const shared = path.join(folder, "Shared.ebee");
+  projectDialogs.confirm = "discard";
+  await open(tone);
+  projectDialogs.save = shared;
+  key("S", ["control"]);
+  await sleep(200);
+  await js(`saveForm.requestSubmit()`);
+  await sleep(500);
+  const speedIn = (file) => JSON.parse(fs.readFileSync(file, "utf8")).sections.sound.speed;
+  const theirs = JSON.parse(fs.readFileSync(shared, "utf8"));
+  theirs.sections.sound.speed = 0.55;
+  fs.writeFileSync(shared, JSON.stringify(theirs));
+  await slide("speed", 0.9);
+  projectDialogs.changed = "cancel";
+  key("S", ["control"]);
+  await sleep(500);
+  check(
+    "Ctrl+S on a project changed since it was opened asks; Cancel leaves both as they are",
+    projectDialogs.asked.at(-1)?.join() === "changed,Shared.ebee" && speedIn(shared) === 0.55 && (await unsaved()),
+    JSON.stringify({ asked: projectDialogs.asked.at(-1), speed: speedIn(shared), title: await title() }),
+  );
+  projectDialogs.changed = "saveAs";
+  projectDialogs.save = path.join(folder, "Mine.ebee");
+  key("S", ["control"]);
+  await sleep(500);
+  check(
+    "…Save as puts it in a project of its own",
+    speedIn(shared) === 0.55 && speedIn(projectDialogs.save) === 0.9 && (await title()) === "EarBee — Mine.ebee",
+    await title(),
+  );
+  projectDialogs.changed = null;
+
+  // The song renamed while it's open: a project linking to it still saves.
+  const renamed = path.join(folder, "renamed.wav");
+  fs.copyFileSync(tone, renamed);
+  await open(renamed);
+  key("M");
+  await sleep(150);
+  fs.renameSync(renamed, path.join(folder, "new name.wav"));
+  projectDialogs.save = path.join(folder, "Renamed.ebee");
+  key("S", ["control"]);
+  await sleep(200);
+  await js(`saveForm.requestSubmit()`);
+  await sleep(500);
+  check(
+    "a song renamed while it's open: its project is saved all the same",
+    fs.existsSync(projectDialogs.save) && !(await unsaved()) && (await js(`__message()?.text ?? ""`)) === "",
+    JSON.stringify({ title: await title(), message: await js(`__message()?.text ?? ""`) }),
+  );
+
   // The shortcuts dialog lists the File keys.
   check(
     "the legend lists Ctrl+S",

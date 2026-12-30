@@ -358,21 +358,25 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
   // Opens `saved`, the last session, for `sender` (open(), once it's
   // known no other window holds it).
   async function openSaved(sender, saved) {
+    // Moved or renamed since: asked where it is (null: Cancel, and the
+    // session stays as it is, to be offered again).
+    const find = async (file) =>
+      (await isFile(file)) ? file : projectFiles.locate(sender, path.basename(file), path.dirname(file));
     if (saved.project) {
-      if (!(await isFile(saved.project.path)))
-        return { ok: false, error: `“${path.basename(saved.project.path)}” isn't there any more.` };
-      const opened = await projectFiles.open(sender, saved.project.path);
+      const projectFile = await find(saved.project.path);
+      if (!projectFile) return { ok: false, canceled: true };
+      const opened = await projectFiles.open(sender, projectFile);
       if (!opened.ok) return opened;
-      const changedSince = (await fs.promises.stat(saved.project.path)).mtimeMs !== saved.project.mtimeMs;
+      const changedSince = (await fs.promises.stat(projectFile)).mtimeMs !== saved.project.mtimeMs;
       if (changedSince) return { ...opened, session: {}, changedSince, stemsFrom: null };
       return { ...opened, ...projectChanges(sender, saved, opened), changedSince };
     }
 
-    if (!(await isFile(saved.media.path)))
-      return { ok: false, error: `“${saved.media.name}” isn't in ${path.dirname(saved.media.path)} any more.` };
+    const mediaFile = await find(saved.media.path);
+    if (!mediaFile) return { ok: false, canceled: true };
     const whole = saved.media.offset === 0 && saved.media.size === null;
     const url = mediaFiles.share(
-      saved.media.path,
+      mediaFile,
       whole ? {} : { offset: saved.media.offset, size: saved.media.size, name: saved.media.name },
     );
     keepStems(sender, saved);
@@ -380,7 +384,13 @@ function createSessionStore(folder, { mediaFiles, projectFiles, now = Date.now, 
       marker === FROM_FILE ? stemsFromFile(saved) : null,
     );
     const stemsFrom = sections.stems?.stems && saved.sections?.stems?.stems?.audio === FROM_FILE ? FROM_FILE : null;
-    return { ok: true, kind: "media", media: { name: saved.media.name, url }, sections, stemsFrom };
+    return {
+      ok: true,
+      kind: "media",
+      media: { name: whole ? path.basename(mediaFile) : saved.media.name, url },
+      sections,
+      stemsFrom,
+    };
   }
 
   return {
