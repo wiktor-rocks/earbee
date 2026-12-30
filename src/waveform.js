@@ -235,6 +235,7 @@ export function createWaveform({ container, minimapContainer, onSeek, onLoopChan
     () => ({
       trackWidth: waveSurfer.getWrapper().scrollWidth,
       pixelRatio: Math.max(1, window.devicePixelRatio || 1),
+      screenRatio: window.devicePixelRatio || 1,
     }),
   );
 

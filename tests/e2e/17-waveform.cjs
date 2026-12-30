@@ -358,6 +358,63 @@ module.exports = async function (h) {
       );
       await shot(`waveform-seams-${style}-${scaling * 100}.png`);
     }
+
+  // Two-tone's outline is see-through, so canvases that overlap show as a
+  // brighter strip, and ones that don't meet as a darker one: along a row
+  // through the outline (above the loudness) there is one colour only.
+  // Before the play head, and in the played part (all of it, at the end).
+  await js(`earbee.prefs.set("waveform", "style", "twoTone")`);
+  for (const scaling of [1, 1.25, 1.5, 0.9]) {
+    wc.setZoomFactor(scaling);
+    await sleep(400);
+    const card = await inWindow(
+      `(() => { const r = document.getElementById("waveform").getBoundingClientRect(); return { x: r.left + 3, width: r.width - 6, middle: r.top + r.height / 2, outline: r.top + r.height * (0.5 - 0.77 / 2) }; })()`,
+    );
+    for (let i = 0; i < 20; i++)
+      wc.sendInputEvent({ type: "mouseWheel", x: card.x + 300, y: card.middle, deltaX: 0, deltaY: -3000 });
+    await sleep(300);
+    const seen = [];
+    for (let zoom = 1; zoom <= 2; zoom++) {
+      for (let i = 0; i < 6; i++)
+        wc.sendInputEvent({ type: "mouseWheel", x: card.x + 300, y: card.middle, deltaX: 0, deltaY: 400 });
+      wc.sendInputEvent({ type: "mouseMove", x: 2, y: 2 });
+      await sleep(300);
+      for (const played of [false, true]) {
+        await js(`import("./src/context.js").then(({ player }) => player.transport.seek(${played ? 89.9 : 0}))`);
+        await sleep(100);
+        for (const at of [0.137, 0.731]) {
+          await js(`${scroller}.scrollLeft = Math.round((${scroller}.scrollWidth - ${scroller}.clientWidth) * ${at})`);
+          await sleep(250);
+          wc.invalidate();
+          await sleep(100);
+          const image = await win.capturePage({ x: card.x, y: card.outline, width: card.width, height: 1 });
+          const bitmap = image.toBitmap();
+          const colours = new Map();
+          for (let i = 0; i < bitmap.length; i += 4) {
+            const colour = [bitmap[i + 2], bitmap[i + 1], bitmap[i]].join();
+            colours.set(colour, (colours.get(colour) ?? 0) + 1);
+          }
+          // A canvas edge has to be in view for this to mean anything.
+          const seams = await js(`(() => {
+            const view = ${scroller}.getBoundingClientRect();
+            return [...${scroller}.querySelectorAll(".canvases canvas")].filter((canvas) => {
+              const { left } = canvas.getBoundingClientRect();
+              return left > view.left + 5 && left < view.right - 5;
+            }).length;
+          })()`);
+          seen.push({ zoom, played, at, seams, colours: [...colours] });
+        }
+      }
+    }
+    const mainColour = (played) => seen.find((each) => each.played === played).colours[0][0];
+    check(
+      `two-tone at ${scaling * 100} % scaling: no brighter or darker strip where two canvases meet, played or not`,
+      seen.every((each) => each.colours.length === 1 && each.seams > 0) && mainColour(true) !== mainColour(false),
+      JSON.stringify(seen.filter((each) => each.colours.length > 1 || !each.seams).slice(0, 3)),
+    );
+    await shot(`waveform-seams-twoTone-${scaling * 100}.png`);
+  }
+  await js(`import("./src/context.js").then(({ player }) => player.transport.seek(0))`);
   wc.setZoomFactor(1);
   await sleep(400);
 

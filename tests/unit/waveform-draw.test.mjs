@@ -138,6 +138,56 @@ describe("the continuous shape across canvases", () => {
   });
 });
 
+// Two-tone's outline is see-through, so there an overlap would show: the
+// canvases meet on whole screen pixels instead, and the shape runs on.
+describe("two-tone canvases meet on whole screen pixels", () => {
+  for (const dpr of [0.9, 1, 1.25, 1.5]) {
+    test(`at ${dpr * 100} %: no overlap, no gap, one shape`, () => {
+      const ratio = Math.max(1, dpr);
+      const canvases = [];
+      for (let left = 0; left < TRACK_CSS; left += CANVAS_CSS) {
+        const width = Math.min(CANVAS_CSS, TRACK_CSS - left);
+        const canvas = {
+          width: Math.round(width * ratio),
+          height: Math.round(HEIGHT_CSS * ratio),
+          style: { left: `${left}px`, width: `${width}px` },
+        };
+        const points = [];
+        const ctx = {
+          canvas,
+          fillStyle: "#abc",
+          globalAlpha: 1,
+          beginPath() {},
+          moveTo: (x, y) => points.push([x, y]),
+          lineTo: (x, y) => points.push([x, y]),
+          closePath() {},
+          fill() {},
+        };
+        const start = Math.floor((left / TRACK_CSS) * VALUES);
+        const end = Math.floor(((left + width) / TRACK_CSS) * VALUES);
+        const track = { trackWidth: TRACK_CSS, pixelRatio: ratio, screenRatio: dpr };
+        drawWaveform(/** @type {any} */ (ctx), shaped, start, end - start, { ...LOOK, style: "twoTone" }, track);
+        const turn = points.findIndex((point, i) => i > 0 && point[0] <= points[i - 1][0]);
+        const from = parseFloat(canvas.style.left);
+        canvases.push({ from, to: from + parseFloat(canvas.style.width), ctx, top: points.slice(0, turn) });
+      }
+      assert.equal(canvases[0].from, 0);
+      assert.equal(canvases.at(-1).to, TRACK_CSS);
+      canvases.forEach(({ from, to, ctx, top }, k) => {
+        assert.equal(ctx.fillStyle, "#abc");
+        if (!k) return;
+        assert.ok(Math.abs(from * dpr - Math.round(from * dpr)) < 1e-6, `canvas ${k} starts at ${from * dpr}`);
+        const before = canvases[k - 1];
+        assert.ok(Math.abs(before.to - from) < 1e-6, `canvas ${k}: ${before.to} then ${from}`);
+        const mine = heightAt(before.top, before.ctx.canvas.width);
+        const next = heightAt(top, 0);
+        assert.ok(Math.abs(mine - next) <= 1, `seam ${k}: ${mine} vs ${next}`);
+        assert.ok(to > from);
+      });
+    });
+  }
+});
+
 // Every canvas but the last reaches past its seam, over the next one, so
 // the screen's rounding under display scaling never leaves a pixel of
 // background between them; the shape there matches the next canvas's.

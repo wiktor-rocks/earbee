@@ -30,6 +30,10 @@ import { columnLevels, combineFor, rangeLevel } from "./core/waveshape.js";
  * leave a pixel of background between two. So every canvas but the last
  * reaches a little past its seam (overlapSeam), drawing the track's next
  * values there: the same as the next canvas draws, whichever is on top.
+ *
+ * Two-tone can't overlap: its outline is see-through, and drawn twice it
+ * shows as a brighter strip. There the canvases' edges are moved to whole
+ * screen pixels instead (alignToScreen), which leaves nothing to round.
  * ===================================================================== */
 
 const BAR_WIDTH = 2; // CSS px
@@ -45,16 +49,21 @@ const SEAM_OVERLAP = 2;
  * @param {number} start
  * @param {number} count
  * @param {Appearance} appearance
- * @param {{ trackWidth?: number, pixelRatio?: number }} [track] The whole
- *   (zoomed) track's width in CSS px (needed for bars), and WaveSurfer's
- *   pixel ratio (without one, it is read from the canvas).
+ * @param {{ trackWidth?: number, pixelRatio?: number, screenRatio?: number }} [track]
+ *   The whole (zoomed) track's width in CSS px (needed for bars), WaveSurfer's
+ *   pixel ratio (without one, it is read from the canvas), and the screen's
+ *   (devicePixelRatio, which may be under 1; needed for two-tone).
  */
 export function drawWaveform(ctx, shaped, start, count, appearance, track = {}) {
   const { canvas } = ctx;
   if (!canvas.width || !canvas.height || count <= 0) return;
   const ratio = track.pixelRatio ?? (canvas.width / (parseFloat(canvas.style.width) || canvas.width) || 1);
   const kind = appearance.measure === "peaks" ? "peak" : "rms";
-  if (track.trackWidth) count *= overlapSeam(ctx, ratio, track.trackWidth);
+  if (track.trackWidth && track.screenRatio && appearance.style === "twoTone") {
+    const span = alignToScreen(ctx, ratio, track.trackWidth, track.screenRatio);
+    start = span.from * shaped.top.peak.length;
+    count = (span.to - span.from) * shaped.top.peak.length;
+  } else if (track.trackWidth) count *= overlapSeam(ctx, ratio, track.trackWidth);
 
   if (appearance.style === "bars") {
     fillBars(ctx, shaped, kind, ratio, track.trackWidth);
@@ -94,6 +103,26 @@ function overlapSeam(ctx, ratio, trackWidth) {
   canvas.width = Math.round((width + extra) * ratio);
   ctx.fillStyle = fillStyle;
   return (width + extra) / width;
+}
+
+// Moves a canvas's edges to the nearest whole screen pixels, so it meets
+// its neighbours exactly: both round the same seam. The track's own end
+// stays (past it, WaveSurfer's wrapper would scroll further). Returns the
+// share of the track, 0…1, the canvas now shows. As in overlapSeam, the
+// resized canvas gets its fill colour back.
+function alignToScreen(ctx, ratio, trackWidth, screenRatio) {
+  const { canvas } = ctx;
+  const left = parseFloat(canvas.style.left) || 0;
+  const right = left + (parseFloat(canvas.style.width) || canvas.width / ratio);
+  const onPixel = (x) => Math.round(x * screenRatio) / screenRatio;
+  const from = onPixel(left);
+  const to = right >= trackWidth - 1 ? right : onPixel(right);
+  const { fillStyle } = ctx;
+  canvas.style.left = `${from}px`;
+  canvas.style.width = `${to - from}px`;
+  canvas.width = Math.round((to - from) * ratio);
+  ctx.fillStyle = fillStyle;
+  return { from: from / trackWidth, to: to / trackWidth };
 }
 
 // Rounded bars, at least a pixel tall so silence still shows a line.

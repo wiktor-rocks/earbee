@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: No more seams in the two-colour waveform
+
+- **What:** with Settings › Waveform › Peak + loudness, a zoomed-in waveform had a brighter strip, 2 or 3 pixels wide, wherever two of its canvases meet. It's gone, at every display scaling, played or not.
+- **Why:** on the owner's list since 0.4.0. It came with the fix for the gaps at 90 % scaling (2026-10-30): each canvas reaches 2 px over the next, which can't be seen with solid colours, but the peaks' colour is see-through and was painted twice there.
+- **How:** in that style the canvases don't overlap. Their edges are moved to whole screen pixels instead, so neighbours round the same seam to the same place, and each canvas takes its values from where it really starts and ends in the track. Bars and the continuous shape keep the overlap.
+- **Where:** `src/waveform-draw.js` (`alignToScreen`, `drawWaveform`), `src/waveform.js` (`renderWaveform`: `screenRatio`); `tests/unit/waveform-draw.test.mjs`, `tests/e2e/17-waveform.cjs`.
+- **Verified by:** `npm run check`, 697 unit, topic 17. Read off the screen along the peaks' colour at 100, 125, 150 and 90 %: before, one brighter strip at every seam in view; after, one colour. The screenshots looked at.
+
 ## 2026-12-30: Marks: long names end in "…", the colour dot and the × are easier to hit
 
 - **What:** in the marks list:
