@@ -12,7 +12,9 @@
 //                   project when it's inside, else the linked file, looked
 //                   for next to the project first (where it was relative to
 //                   it), then where it was; if it's in neither, the user is
-//                   asked where it is.
+//                   asked where it is. On Windows, a place on another
+//                   computer is asked about before it's looked at: looking
+//                   already signs in there (mediaCandidates).
 //   save            the header the page sends, plus the media's bytes when
 //                   it goes inside, then the sections' binary data (blobs:
 //                   src/project/format.js), written to a temporary file then
@@ -41,7 +43,7 @@ const path = require("path");
 const { pipeline } = require("stream/promises");
 const project = require("../src/project/format.js");
 const { sliceSize } = require("./media-files");
-const { pathKey } = require("./paths");
+const { networkHost, pathKey } = require("./paths");
 
 const HEADER_CHUNK = 64 * 1024;
 
@@ -79,16 +81,34 @@ async function readHeader(file) {
 /**
  * Where a linked project's media may be, in the order to try: where it was
  * relative to the project (the two moved together), then where it was.
+ *
+ * `elsewhere`: those on another computer (Windows' \\nas\…) than the
+ * project's own, which aren't tried without asking: Windows offers the
+ * user's sign-in to whatever computer a path names, and a project somebody
+ * sent can name theirs.
  * @param {string} projectFile
  * @param {import("../src/project/format.js").ProjectMedia} media
+ * @param {NodeJS.Platform} [platform]
+ * @returns {{ here: string[], elsewhere: { file: string, host: string }[] }}
  */
-function mediaCandidates(projectFile, media) {
+function mediaCandidates(projectFile, media, platform = process.platform) {
+  const system = platform === "win32" ? path.win32 : path.posix;
+  const folder = system.dirname(projectFile);
   const candidates = [];
-  if (media.relativePath) candidates.push(path.resolve(path.dirname(projectFile), media.relativePath));
-  if (media.path && path.isAbsolute(media.path)) candidates.push(media.path);
+  if (media.relativePath) candidates.push(system.resolve(folder, media.relativePath));
+  if (media.path && system.isAbsolute(media.path)) candidates.push(media.path);
   // Last, a file of the same name next to the project.
-  candidates.push(path.join(path.dirname(projectFile), path.basename(media.name)));
-  return [...new Set(candidates)];
+  candidates.push(system.join(folder, system.basename(media.name)));
+
+  const own = networkHost(projectFile, platform);
+  const here = [];
+  const elsewhere = [];
+  for (const file of new Set(candidates)) {
+    const host = networkHost(file, platform);
+    if (host === null || (host && host === own)) here.push(file);
+    else if (host) elsewhere.push({ file, host }); // ("": a device, never a song)
+  }
+  return { here, elsewhere };
 }
 
 async function isFile(file) {
@@ -123,6 +143,8 @@ async function replaceFile(from, to) {
  * @typedef {object} ProjectDialogs The native dialogs, passed in (the tests answer them themselves).
  * @property {(sender: any, defaultPath: string) => Promise<string | null>} save Save as: a path, or null if canceled.
  * @property {(sender: any, name: string, defaultPath: string) => Promise<string | null>} locate Where a missing media file is, or null.
+ * @property {(sender: any, name: string, host: string) => Promise<"look" | "choose" | "cancel">} [network] The
+ *   media is on another computer, `host`: look there, choose the file, or don't open.
  * @property {(sender: any, name: string) => Promise<"save" | "discard" | "cancel">} confirm Unsaved changes: what to do.
  * @property {(sender: any) => Promise<string | null>} [choose] Open: a song, video or project, or null if canceled.
  */
@@ -132,8 +154,9 @@ async function replaceFile(from, to) {
  * @param {ReturnType<typeof import("./media-files").createMediaFiles>} options.mediaFiles
  * @param {ProjectDialogs} options.dialogs
  * @param {string} [options.appVersion]
+ * @param {NodeJS.Platform} [options.platform] Whose paths the projects name (the tests: Windows').
  */
-function createProjectFiles({ mediaFiles, dialogs, appVersion }) {
+function createProjectFiles({ mediaFiles, dialogs, appVersion, platform = process.platform }) {
   let saving = /** @type {Promise<unknown>} */ (Promise.resolve()); // the save going, if any (save())
 
   // The projects each window (its webContents) has opened or saved, as
@@ -218,8 +241,15 @@ function createProjectFiles({ mediaFiles, dialogs, appVersion }) {
   }
 
   async function findLinkedMedia(sender, projectFile, media) {
-    for (const candidate of mediaCandidates(projectFile, media)) {
-      if (await isFile(candidate)) return { file: candidate, relinked: false };
+    const { here, elsewhere } = mediaCandidates(projectFile, media, platform);
+    for (const file of here) if (await isFile(file)) return { file, relinked: false };
+    // Each other computer named is asked about once.
+    for (const host of new Set(elsewhere.map((place) => place.host))) {
+      const choice = (await dialogs.network?.(sender, media.name, host)) ?? "choose";
+      if (choice === "cancel") return null;
+      if (choice !== "look") break;
+      for (const place of elsewhere)
+        if (place.host === host && (await isFile(place.file))) return { file: place.file, relinked: false };
     }
     const located = await dialogs.locate(sender, media.name, path.dirname(projectFile));
     if (!located) return null;

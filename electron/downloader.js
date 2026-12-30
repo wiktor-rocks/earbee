@@ -39,6 +39,7 @@ const os = require("os");
 const path = require("path");
 const searchSources = require("../src/search/sources.js");
 const { VIDEO_HEIGHTS } = require("../src/prefs/index.js");
+const { singleFileFormats } = require("../src/core/media.js");
 
 const RELEASES = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
 const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
@@ -145,6 +146,18 @@ function parseChapters(text) {
     if (chapters.length === MAX_CHAPTERS) break;
   }
   return chapters.sort((a, b) => a.start - b.start);
+}
+
+// What yt-dlp printed as JSON ("%(title)j"): the text, or "" for none
+// ("NA"). As JSON, and in plain ASCII, so that a line break in a title
+// can't start a line of its own, which could pass for another of the lines
+// asked for, and so that no system's character set can garble it.
+function parsePrinted(text) {
+  try {
+    return String(JSON.parse(text) ?? "");
+  } catch {
+    return "";
+  }
 }
 
 const MAX_ID_LENGTH = 64;
@@ -395,7 +408,8 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
   // song or video downloaded again: unsaved-downloads.js leaves it alone).
   async function join(inputs, title, id, isVideo, folder) {
     const mb = require("mediabunny");
-    const opened = inputs.map((file) => new mb.Input({ source: new mb.FilePathSource(file), formats: mb.ALL_FORMATS }));
+    const formats = singleFileFormats(mb);
+    const opened = inputs.map((file) => new mb.Input({ source: new mb.FilePathSource(file), formats }));
     try {
       const tracks = (await Promise.all(opened.map((input) => input.getTracks()))).flat();
       if (!tracks.length) throw new DownloadError("The download contained no audio or video.");
@@ -487,13 +501,15 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
         "--js-runtimes",
         `node:${jsRuntime}`,
         "--print",
-        "before_dl:[tb-title] %(id)s %(title)s",
+        "before_dl:[tb-id] %(id)j",
+        "--print",
+        "before_dl:[tb-title] %(title)j",
         "--print",
         "before_dl:[tb-chapters] %(chapters)j",
         "--print",
         "before_dl:[tb-height] %(height)s",
         "--print",
-        "after_move:[tb-file] %(filepath)s",
+        "after_move:[tb-file] %(filepath)j",
         "--progress-template",
         "download:[tb-progress] %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.eta)s",
         "-f",
@@ -505,18 +521,22 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
       ],
       (line) => {
         const [tag, ...rest] = line.split(" ");
-        if (tag === "[tb-title]") {
+        const printed = rest.join(" ");
+        if (movedOn) return;
+        if (tag === "[tb-id]") {
           // Never more than one video, even if yt-dlp moves on to another.
-          if (id && rest[0] !== id) {
+          const next = parsePrinted(printed);
+          if (id && next !== id) {
             movedOn = true;
             return kill(job.child);
           }
+          id = next;
+        } else if (tag === "[tb-title]") {
           part = Math.min(part + 1, parts);
-          [id] = rest;
-          title = rest.slice(1).join(" ");
+          title = parsePrinted(printed);
           onProgress({ stage: "download", part, parts, fraction: 0, title });
         } else if (tag === "[tb-chapters]") {
-          chapters ??= parseChapters(rest.join(" "));
+          chapters ??= parseChapters(printed);
         } else if (tag === "[tb-height]") {
           // "NA" for the sound part.
           const value = Number(rest[0]);
@@ -532,7 +552,9 @@ function createDownloader({ binDir, saveDir, prefs, ytDlp, jsRuntime = process.e
             eta: Number.isFinite(eta) ? eta : null,
           });
         } else if (tag === "[tb-file]") {
-          files.push(rest.join(" "));
+          // Only ever a file in the download's own folder, whatever it says.
+          const file = path.join(work, path.basename(parsePrinted(printed)));
+          if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) files.push(file);
         }
       },
     );

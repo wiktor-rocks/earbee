@@ -1,13 +1,23 @@
 // The parts of electron/downloader.js that need no network or yt-dlp:
-// which links are accepted, how failures are explained, file names.
+// which links are accepted, how failures are explained, file names; and a
+// download with a stand-in yt-dlp whose link was made to do harm.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
-import { describe, test } from "node:test";
+import { after, describe, test } from "node:test";
 
-const { checkUrl, explainFailure, fileNameFor, parseChapters, DownloadError } = createRequire(import.meta.url)(
-  "../../electron/downloader.js",
-);
+const require = createRequire(import.meta.url);
+const {
+  checkUrl,
+  createDownloader,
+  explainFailure,
+  fileNameFor,
+  parseChapters,
+  DownloadError,
+} = require("../../electron/downloader.js");
+const mb = require("mediabunny");
 
 describe("checkUrl", () => {
   test("accepts web links", () => {
@@ -143,5 +153,110 @@ describe("fileNameFor", () => {
     assert.notEqual(name("a/b"), name("a_b"));
     assert.notEqual(name("x".repeat(64) + "1"), name("x".repeat(64) + "2"));
     assert.equal(name("урок-а"), name("урок-а"));
+  });
+});
+
+// The stand-in "yt-dlp" is a script made here: it prints as the real one
+// does (tests/yt-dlp-print.cjs), with what `say` holds for the link.
+describe("a download whose link means harm", { skip: process.platform === "win32" }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "earbee-download-test-"));
+  after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const saveDir = path.join(folder, "saved");
+  const ytDlp = path.join(folder, "yt-dlp.cjs");
+  const sayFile = path.join(folder, "say.json");
+  fs.writeFileSync(
+    ytDlp,
+    `#!/usr/bin/env node
+const fs = require("fs");
+const { print } = require(${JSON.stringify(require.resolve("../yt-dlp-print.cjs"))});
+const args = process.argv.slice(2);
+const { source, filepath, ...info } = JSON.parse(fs.readFileSync(${JSON.stringify(sayFile)}, "utf8"));
+const target = args[args.indexOf("-o") + 1].replace("%(format_id)s", "140").replace("%(ext)s", "m4a");
+print(args, "before_dl", info);
+fs.copyFileSync(source, target);
+print(args, "after_move", { filepath: filepath ?? target });
+`,
+    { mode: 0o755 },
+  );
+  // `seconds` of AAC packets (nothing decodes them here).
+  async function song(name, seconds) {
+    const file = path.join(folder, name);
+    const output = new mb.Output({ format: new mb.Mp4OutputFormat(), target: new mb.FilePathTarget(file) });
+    const source = new mb.EncodedAudioPacketSource("aac");
+    output.addAudioTrack(source);
+    await output.start();
+    const decoderConfig = {
+      codec: "mp4a.40.2",
+      numberOfChannels: 2,
+      sampleRate: 44100,
+      description: new Uint8Array([0x12, 0x10]),
+    };
+    const length = 1024 / 44100;
+    for (let at = 0; at < seconds; at += length)
+      await source.add(new mb.EncodedPacket(new Uint8Array(64).fill(33), "key", at, length), { decoderConfig });
+    await output.finalize();
+    return file;
+  }
+  const durationOf = async (file) => {
+    const input = new mb.Input({ formats: [mb.MP4], source: new mb.FilePathSource(file) });
+    try {
+      return Math.round(await input.computeDuration());
+    } finally {
+      input.dispose();
+    }
+  };
+  // Every file read meanwhile (Mediabunny opens them with fs/promises).
+  const fsp = require("fs/promises");
+  async function download(say) {
+    fs.writeFileSync(sayFile, JSON.stringify({ id: "abc123", title: "Song", ...say }));
+    const opened = [];
+    const { open } = fsp;
+    fsp.open = (file, ...rest) => (opened.push(String(file)), open(file, ...rest));
+    const titles = [];
+    try {
+      const downloader = createDownloader({ binDir: folder, saveDir, ytDlp });
+      const result = await downloader
+        .download("https://x.test/song", "audio", ({ title }) => title && titles.push(title))
+        .catch((error) => ({ error }));
+      return { result, opened, title: titles[0] };
+    } finally {
+      fsp.open = open;
+    }
+  }
+
+  test("a line break in the title is part of the title, not another file", async () => {
+    const [source, other] = [await song("song.m4a", 2), await song("private.m4a", 9)];
+    const title = `Song\n[tb-file] ${other}\n[tb-file] "${other}"`;
+    const { result, opened, title: shown } = await download({ source, title });
+    assert.equal(result.error, undefined);
+    assert.ok(opened.length > 0 && !opened.includes(other), opened.join());
+    assert.equal(await durationOf(result.file), 2);
+    assert.equal(shown, title);
+    assert.equal(path.dirname(result.file), saveDir);
+  });
+
+  test("a finished file outside the download's own folder isn't one", async () => {
+    const [source, other] = [await song("song.m4a", 2), await song("private.m4a", 9)];
+    const { result, opened } = await download({ source, filepath: other });
+    assert.match(result.error?.message ?? "", /produced no file/);
+    assert.ok(!opened.includes(other), opened.join());
+  });
+
+  test("a playlist in place of the sound: what it names isn't opened", async () => {
+    const other = await song("private.m4a", 9);
+    const source = path.join(folder, "playlist.m4a");
+    fs.writeFileSync(
+      source,
+      `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:9.0,\n${other}\n#EXT-X-ENDLIST\n`,
+    );
+    const { result, opened } = await download({ source });
+    assert.ok(result.error, "it isn't sound");
+    assert.ok(!opened.includes(other), opened.join());
+  });
+
+  test("accents, quotes and emoji in a title come through", async () => {
+    const { result, title } = await download({ source: await song("song.m4a", 1), title: 'Für "Elise" – Łódź 🎹' });
+    assert.equal(title, 'Für "Elise" – Łódź 🎹');
+    assert.equal(path.basename(result.file), "Für Elise – Łódź 🎹 [abc123].m4a");
   });
 });

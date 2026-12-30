@@ -213,6 +213,19 @@ const projectDialogs = {
     });
     return canceled || !filePaths.length ? null : filePaths[0];
   },
+  // Windows: the media is on another computer (project-files.js).
+  async network(sender, name, host) {
+    const { response } = await withOwner(sender, dialog.showMessageBox, {
+      type: "question",
+      message: `“${name}” is on another computer, “${host}”. Look for it there?`,
+      detail: "Only look there if you know that computer: Windows may offer it your sign-in.",
+      buttons: ["Choose the file…", "Look there", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    return /** @type {const} */ (["choose", "look", "cancel"])[response];
+  },
   // File › Open in a Mac's menu bar (app-menu.js). Every file shows: the
   // page says so if one can't be played. Over its window only once that
   // shows: a window just opened for it may still be behind the splash.

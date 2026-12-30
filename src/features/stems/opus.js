@@ -21,12 +21,14 @@ import {
   AudioSampleSource,
   BufferSource,
   BufferTarget,
+  HLS,
   Input,
   OggOutputFormat,
   Output,
   Quality,
 } from "../../../node_modules/mediabunny/dist/bundles/mediabunny.mjs";
 import { CONFIG } from "../../config.js";
+import { singleFileFormats } from "../../core/media.js";
 import { createResampler } from "../../core/resample.js";
 
 const OPUS_RATE = 48000;
@@ -117,7 +119,7 @@ export async function encodeStem({ scale, channels }, rate, bitrate) {
  * @returns {Promise<{ scale: number, channels: Int16Array[] }>}
  */
 export async function decodeStem(bytes, rate, length, scale) {
-  const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(bytes) });
+  const input = new Input({ formats: singleFileFormats({ ALL_FORMATS, HLS }), source: new BufferSource(bytes) });
   const track = await input.getPrimaryAudioTrack();
   if (!track) throw new Error("no audio in the stem");
   const sourceRate = track.sampleRate;

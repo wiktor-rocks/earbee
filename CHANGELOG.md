@@ -43,6 +43,23 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: Security: projects and links from other people stay out of your files
+
+- **What:** opening a project somebody sent you, or downloading from a link somebody gave you, can't make EarBee open other files on your computer any more:
+  1. A project's stems are only read from inside the project.
+  2. On Windows, a project whose song is on another computer (`\\nas\music\…`) than the project itself doesn't make EarBee look there by itself. It looks beside the project first, then asks: Choose the file, Look there or Cancel. Drives with a letter (`Z:`) are as before.
+  3. A download only ever opens the files it has just downloaded itself, whatever the video's title says.
+  4. Playlists (HLS) aren't read as songs or videos. They never worked in EarBee.
+- **Why:** findings of the full code review of `dev`, and one more found while fixing them. They're in 0.4.1 too.
+- **How:**
+  - `attachBlobs` drops every address a project brings itself, so only the main process's own are left; the stems section takes no other kind.
+  - On Windows, only looking at a path on another computer already offers it the user's sign-in. So `mediaCandidates` keeps those places apart, and `findLinkedMedia` asks about each computer once.
+  - yt-dlp prints the id, the title and the file's path as JSON in plain ASCII, each on its own line. This should also mend accents in titles on Windows (not tried there yet).
+  - Mediabunny gets all its formats but the playlists (`singleFileFormats`), in the player, the video, the stems and the downloader.
+  - The tests' stand-in yt-dlp fills in what `--print` asks for as the real one does (`tests/yt-dlp-print.cjs`).
+- **Where:** `src/project/format.js` (`attachBlobs`), `src/features/stems/project.js`, `src/core/media.js` (`singleFileFormats`), `src/audio/open-track.js`, `src/video/video-worker.js`, `src/features/stems/opus.js`, `electron/paths.js` (`networkHost`), `electron/project-files.js` (`mediaCandidates`, `findLinkedMedia`), `electron/main.js` (`projectDialogs.network`), `electron/downloader.js` (`parsePrinted`, `fetchParts`, `join`); tests in `tests/unit/` (`project`, `paths`, `stems-page`, `downloader`), `tests/e2e/15-security.cjs`.
+- **Verified by:** the new tests, which failed on the old code first, made-up projects in the real app among them; the real yt-dlp (2026.12.12) with a page made for it on this computer. `npm run check`; 753 unit, topics 03, 08, 09, 15, 16, 21, 22 and 23 (438 e2e), 48 smoke. `stems-page.test.mjs` waited by the clock and could fail on a busy computer; it no longer does. Not checked: Windows (the question, and that nothing is asked of the other computer before it), a Mac.
+
 ## 2026-12-30: The Focus is flat inside its range, and a loop's end set just before the beat loops
 
 - **What:** two sound faults, both in 0.4.1 already:

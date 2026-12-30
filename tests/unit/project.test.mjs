@@ -76,6 +76,21 @@ describe("the format", () => {
     assert.deepEqual(back.stems.stems.list, [{ blob: "stems/stems/list/0" }], "unknown: left as it is");
   });
 
+  test("an address a project brings itself is left out: only the reader's own stay", () => {
+    const sections = {
+      stems: {
+        version: 1,
+        stems: { audio: { guitar: { url: "file:///home/me/private.txt", size: 9 }, bass: { blob: "b" } } },
+      },
+      other: { list: [{ url: "earbee-media://guess/x", name: "kept" }] },
+    };
+    const opened = attachBlobs(sections, () => ({ url: "ours", size: 1 }));
+    assert.deepEqual(opened, {
+      stems: { version: 1, stems: { audio: { guitar: { size: 9 }, bass: { url: "ours", size: 1 } } } },
+      other: { list: [{ name: "kept" }] },
+    });
+  });
+
   test("blobs: a header with them is version 2, and says where each is", () => {
     const blobs = { "stems/a": { offset: 300, size: 7 } };
     const text = serializeProject({ media: { ...MEDIA, embedded: true }, sections: {}, blobs });
@@ -256,13 +271,116 @@ describe("main process", () => {
     const copy = path.join(moved, "media", "Song [x].m4a");
     fs.copyFileSync(mediaFile, copy);
     fs.copyFileSync(path.join(folder, "projects", "linked.ebee"), path.join(moved, "projects", "linked.ebee"));
-    const candidates = mediaCandidates(path.join(moved, "projects", "linked.ebee"), {
+    const { here: candidates, elsewhere } = mediaCandidates(path.join(moved, "projects", "linked.ebee"), {
       name: "Song [x].m4a",
       path: mediaFile,
       relativePath: path.join("..", "media", "Song [x].m4a"),
     });
     assert.equal(candidates[0], copy);
     assert.equal(candidates[1], mediaFile);
+    assert.deepEqual(elsewhere, []);
+  });
+
+  // A path to another computer in a project: on Windows only looking there
+  // already signs in to it, so it's asked about first. The disk is a
+  // stand-in here: `looked` is every path tried, `there` those that exist.
+  describe("on Windows, media on another computer", () => {
+    const REMOTE = "\\\\198.51.100.7\\share\\song.mp3";
+    const FORMS = [
+      { path: REMOTE },
+      { relativePath: REMOTE },
+      { relativePath: "//198.51.100.7/share/song.mp3" },
+      { path: "\\\\?\\UNC\\198.51.100.7\\share\\song.mp3" },
+      { path: "\\\\.\\pipe\\song.mp3" },
+    ];
+    const target = path.join(folder, "remote.ebee");
+    const asked = [];
+    let network; // the answer to "look for it there?"
+    const windows = createProjectFiles({
+      mediaFiles,
+      platform: "win32",
+      dialogs: {
+        ...dialogs,
+        network: async (_sender, name, host) => (asked.push([name, host]), network),
+        locate: async () => (asked.push("locate"), null),
+      },
+    });
+    async function open(media, there = []) {
+      const looked = [];
+      asked.length = 0;
+      const header = { format: "earbee-project", version: 1, media: { name: "song.mp3", ...media }, sections: {} };
+      fs.writeFileSync(target, JSON.stringify(header));
+      const { stat } = fs.promises;
+      fs.promises.stat = /** @type {any} */ (
+        async (file) => {
+          looked.push({ file, asked: asked.length });
+          if (!there.includes(file)) throw Object.assign(new Error("not there"), { code: "ENOENT" });
+          return { isFile: () => true };
+        }
+      );
+      try {
+        return { opened: await windows.open(page, target), looked };
+      } finally {
+        fs.promises.stat = stat;
+      }
+    }
+    const isRemote = ({ file }) => /^[\\/]{2}/.test(file);
+
+    test("nothing is looked for there before the question, whatever way it's written", async () => {
+      network = "choose";
+      for (const media of FORMS) {
+        const { opened, looked } = await open(media);
+        assert.deepEqual(looked.filter(isRemote), [], JSON.stringify(media));
+        assert.ok(looked.length > 0, "beside the project it is");
+        assert.equal(asked.at(-1), "locate");
+        assert.deepEqual(opened, { ok: false, canceled: true });
+      }
+      // The last one names no computer: no question about it either.
+      assert.deepEqual(asked, ["locate"]);
+    });
+
+    test("Look there looks; Cancel opens nothing, with no second question", async () => {
+      network = "look";
+      let { opened, looked } = await open({ path: REMOTE }, [REMOTE]);
+      assert.deepEqual(asked, [["song.mp3", "198.51.100.7"]]);
+      assert.deepEqual(looked.filter(isRemote), [{ file: REMOTE, asked: 1 }]);
+      assert.ok(opened.ok && opened.relinked === false);
+      assert.equal(mediaFiles.lookup(opened.media.url)?.path, REMOTE);
+
+      await open({ path: REMOTE });
+      assert.equal(asked.at(-1), "locate", "not there either: where is it?");
+
+      network = "cancel";
+      ({ opened, looked } = await open({ path: REMOTE }, [REMOTE]));
+      assert.deepEqual(opened, { ok: false, canceled: true });
+      assert.deepEqual([asked.length, looked.filter(isRemote).length], [1, 0]);
+    });
+
+    test("each computer is asked about once, and only the one agreed to is looked at", async () => {
+      network = "look";
+      const other = "\\\\elsewhere\\share\\song.mp3";
+      const { looked } = await open({ path: REMOTE, relativePath: other });
+      assert.deepEqual(asked, [["song.mp3", "elsewhere"], ["song.mp3", "198.51.100.7"], "locate"]);
+      assert.deepEqual(looked.filter(isRemote), [
+        { file: other, asked: 1 },
+        { file: REMOTE, asked: 2 },
+      ]);
+    });
+
+    test("a file beside the project comes first, without a question", async () => {
+      const beside = path.win32.join(path.win32.dirname(target), "song.mp3");
+      const { opened } = await open({ path: REMOTE }, [REMOTE, beside]);
+      assert.deepEqual(asked, []);
+      assert.equal(mediaFiles.lookup(opened.media.url)?.path, beside);
+    });
+
+    test("a project on that same computer is as before", () => {
+      const media = /** @type {any} */ ({ name: "song.mp3", path: REMOTE, relativePath: "..\\music\\song.mp3" });
+      assert.deepEqual(mediaCandidates("\\\\198.51.100.7\\projects\\a.ebee", media, "win32"), {
+        here: ["\\\\198.51.100.7\\projects\\music\\song.mp3", REMOTE, "\\\\198.51.100.7\\projects\\song.mp3"],
+        elsewhere: [],
+      });
+    });
   });
 
   test("media gone: the user is asked where it is", async () => {

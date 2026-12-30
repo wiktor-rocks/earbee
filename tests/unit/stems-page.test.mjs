@@ -127,7 +127,14 @@ const LENGTH = 1000; // 10 s
 const SONG = { duration: LENGTH / RATE, sampleRate: RATE };
 const IDS = CONFIG.stems.list.map(({ id }) => id);
 const samples = () => Object.fromEntries(IDS.map((id) => [id, [new Int16Array(LENGTH), new Int16Array(LENGTH)]]));
-const sleep = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+const timer = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Without a time, long enough for whatever is under way here to be done: in
+// rounds, each after the timers set before it, so not by the clock (one wait
+// of 5 ms could end before a 1 ms one set later, on a busy computer).
+async function sleep(ms = 0) {
+  if (ms) return timer(ms);
+  for (let round = 0; round < 10; round++) await timer(1);
+}
 const part = (name) => page.made.find((node) => node.className?.split(" ").includes(name));
 const press = (name) => part(name).press();
 
@@ -142,25 +149,36 @@ const bytesOf = (saved) => saved && IDS.map((id) => saved.audio[id]?.[0]);
 
 /* A project's stems: each one's bytes are its number, 1 to 6. */
 
+const MEDIA = "earbee-media://"; // as the main process serves them
+const fetched = []; // every address read
 let project; // their reading: `ready` lets it go on, `fails` makes it fail
 globalThis.fetch = /** @type {any} */ (
   async (url) => {
     const { ready, fails } = project;
     await ready;
     if (fails) return new Response(null, { status: 404 });
-    return new Response(new Uint8Array([IDS.indexOf(url) + 1]));
+    fetched.push(url);
+    return new Response(new Uint8Array([IDS.indexOf(url.replace(MEDIA, "")) + 1]));
   }
 );
 const PROJECT_BYTES = [1, 2, 3, 4, 5, 6];
 function openProject(options = {}) {
   project = { ready: null, fails: false, ...options };
   stems.resetStems({ name: "song", url: "song" }, project.track ?? SONG);
-  const audio = Object.fromEntries(IDS.map((id) => [id, { url: id, size: 1 }]));
+  const audio = Object.fromEntries(IDS.map((id) => [id, { url: (project.from ?? MEDIA) + id, size: 1 }]));
   stemsSection.restore({
     version: 1,
     stems: { sampleRate: RATE, length: LENGTH, codec: "opus", audio, mix: { guitar: { mute: true } } },
   });
 }
+test("stems whose address isn't the main process's own aren't read", () => {
+  for (const from of ["file:///home/me/", "https://example.com/", "EARBEE-MEDIA.example/", "blob:"]) {
+    fetched.length = 0;
+    assert.throws(() => openProject({ from }), /stem is missing/, from);
+    assert.deepEqual(fetched, [], from);
+  }
+});
+
 // A worker that brings a project's stems back, for `behave`.
 const loads = (worker, { type, audio }) => {
   if (type !== "load") return;

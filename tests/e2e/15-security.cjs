@@ -2,9 +2,13 @@
 // Part of the end-to-end run (see run.cjs); `h` is the harness.
 const fs = require("fs");
 const path = require("path");
+const { pathToFileURL } = require("url");
 
 module.exports = async function (h) {
   const { securityWarnings, js, check, recentFiles, share, FIXTURES, OUTPUT } = h;
+  const { filesRead, setFiles, openFile, key, sleep } = h;
+  const message = () => js(`__message()?.text ?? ""`);
+  const clearMessage = () => js(`document.querySelectorAll("#notices .toast").forEach((t) => t.click())`);
 
   {
     const evalBlocked = await js(`(() => { try { eval("1"); return false; } catch { return true; } })()`);
@@ -68,5 +72,89 @@ module.exports = async function (h) {
       results.every(({ saved, kept }) => saved.ok === false && /Save as/.test(saved.error) && kept),
       JSON.stringify(results),
     );
+  }
+
+  {
+    // Projects made to read files outside them (src/project/format.js
+    // attachBlobs, src/core/media.js singleFileFormats).
+    const outside = path.join(OUTPUT, "outside");
+    fs.rmSync(outside, { recursive: true, force: true });
+    fs.mkdirSync(outside);
+    const secret = "NOBODY ELSE MAY HAVE THIS";
+    const letter = path.join(outside, "letter.txt");
+    const recording = path.join(outside, "recording.wav");
+    fs.writeFileSync(letter, secret);
+    fs.copyFileSync(path.join(FIXTURES, "tone.wav"), recording);
+    const readOutside = () => filesRead.filter((url) => url.includes("/outside/"));
+    const make = (name, { media, sections = {}, inside }) => {
+      const header = { format: "earbee-project", version: 1, media, sections };
+      const file = path.join(outside, name);
+      fs.writeFileSync(
+        file,
+        Buffer.concat([
+          Buffer.from(JSON.stringify(header)),
+          ...(inside ? [Buffer.from([0]), Buffer.from(inside)] : []),
+        ]),
+      );
+      return file;
+    };
+    await openFile(path.join(FIXTURES, "tone.wav"));
+
+    // Its "stems" are a letter of yours; kept, it would go into the next save.
+    const ids = ["vocals", "drums", "bass", "guitar", "piano", "other"];
+    const url = pathToFileURL(letter).href;
+    const stems = {
+      sampleRate: 12345,
+      length: 1000,
+      codec: "opus",
+      audio: Object.fromEntries(ids.map((id) => [id, { url, size: secret.length }])),
+      mix: {},
+    };
+    const withStems = make("stems.ebee", {
+      media: { name: "clicks.wav", path: path.join(FIXTURES, "clicks.wav"), embedded: false },
+      sections: { stems: { version: 1, stems } },
+    });
+    await clearMessage();
+    await setFiles(withStems);
+    for (let i = 0; i < 100 && (await js(`fileName.textContent`)) !== "clicks.wav"; i++) await sleep(100);
+    await sleep(1000);
+    const before = fs.statSync(withStems).mtimeMs;
+    key("S", ["control"]);
+    for (let i = 0; i < 50 && fs.statSync(withStems).mtimeMs === before; i++) await sleep(100);
+    await sleep(300);
+    check(
+      "a project's stems are only what's inside it: a file it names isn't read, or saved in it",
+      (await js(`fileName.textContent`)) === "clicks.wav" &&
+        fs.statSync(withStems).mtimeMs !== before &&
+        readOutside().length === 0 &&
+        !fs.readFileSync(withStems).includes(secret),
+      JSON.stringify({
+        read: readOutside(),
+        saved: fs.readFileSync(withStems).includes(secret),
+        said: await message(),
+      }),
+    );
+
+    // Its song is a playlist naming a recording of yours.
+    filesRead.length = 0;
+    const playlist = `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:6.0,\n${pathToFileURL(recording).href}\n#EXT-X-ENDLIST\n`;
+    for (const name of ["song.mp3", "song.mp4"]) {
+      const file = make(`${name}.ebee`, { media: { name, size: playlist.length, embedded: true }, inside: playlist });
+      await clearMessage();
+      await setFiles(file);
+      let said = "";
+      for (let i = 0; i < 50 && !said; i++) {
+        await sleep(100);
+        said = await message();
+      }
+      await sleep(500);
+      check(
+        `a song that's a playlist doesn't open, nor what it names (${name})`,
+        said !== "" && readOutside().length === 0,
+        JSON.stringify({ read: readOutside(), said }),
+      );
+    }
+    await openFile(path.join(FIXTURES, "tone.wav"));
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 };

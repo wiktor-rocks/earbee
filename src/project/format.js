@@ -20,7 +20,9 @@
 // the stems' audio). extractBlobs() takes each out, leaving { "blob": id }
 // in its place, and the file stores the bytes after the media; "offset" is
 // from the payload's start. Opening, attachBlobs() puts back whatever the
-// reader gives for each (the main process: a URL to read it from). A file
+// reader gives for each (the main process: a URL to read it from); a "url"
+// the file has itself is dropped, since a project somebody made could name
+// any file with it. A file
 // with blobs is version 2, so an EarBee from before them refuses it rather
 // than read the blobs as part of the media; and its media's "size" is
 // where the media ends.
@@ -130,7 +132,8 @@ export function extractBlobs(sections) {
 
 /**
  * Puts back what `resolve(id)` gives for each { blob: id } in sections'
- * saved forms (left as it is where it gives null).
+ * saved forms (left as it is where it gives null). A `url` anywhere in
+ * them is left out: only what `resolve` gives names something to read.
  * @param {Record<string, any>} sections
  * @param {(id: string) => any} resolve
  */
@@ -138,7 +141,12 @@ export function attachBlobs(sections, resolve) {
   const walk = (value) => {
     if (isBlobReference(value)) return resolve(value.blob) ?? value;
     if (Array.isArray(value)) return value.map(walk);
-    if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, walk(item)]));
+    if (isObject(value))
+      return Object.fromEntries(
+        Object.entries(value)
+          .filter(([key]) => key !== "url")
+          .map(([key, item]) => [key, walk(item)]),
+      );
     return value;
   };
   return walk(sections);

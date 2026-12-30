@@ -1,6 +1,6 @@
 // Media and decoding helpers. Pure, so the decode workers and the unit
 // tests use them too:
-//   - what a media file is (its name and type, and reading it),
+//   - what a media file is (its name and type, and reading it safely),
 //   - how much memory a decoded track needs, and whether that fits,
 //   - waveform levels (peaks and loudness) from decoded samples,
 //   - decoding a track in parts, in parallel (see audio/decoder.js): where
@@ -32,6 +32,16 @@ export const isVideoFile = (media, videoExtensions) =>
  */
 export const mediaSource = (media, { BlobSource, UrlSource }) =>
   media instanceof Blob ? new BlobSource(media) : new UrlSource(media.url);
+
+/**
+ * The formats Mediabunny may take a file for: all but playlists (HLS). A
+ * playlist names other files and addresses, which Mediabunny would then
+ * open, so a "song" somebody made could reach any file of the user's. The
+ * lists are passed in, as above.
+ * @param {{ ALL_FORMATS: any[], HLS: any }} formats
+ * @returns {any[]}
+ */
+export const singleFileFormats = ({ ALL_FORMATS, HLS }) => ALL_FORMATS.filter((format) => format !== HLS);
 
 /**
  * All of `media`'s bytes at once (only for the decoding fallback, on files

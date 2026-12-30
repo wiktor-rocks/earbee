@@ -49,12 +49,13 @@ import {
   ALL_FORMATS,
   BlobSource,
   EncodedPacketSink,
+  HLS,
   Input,
   UrlSource,
   VideoSampleSink,
 } from "../../node_modules/mediabunny/dist/bundles/mediabunny.mjs";
 import { CONFIG } from "../config.js";
-import { mediaSource } from "../core/media.js";
+import { mediaSource, singleFileFormats } from "../core/media.js";
 import { consoleEntry } from "../core/notification-log.js";
 import { createVideoProxy } from "./proxy.js";
 import { readyPointsFor } from "./ready-budget.js";
@@ -163,7 +164,10 @@ function tick() {
 async function prepare(id, media) {
   let input = null;
   try {
-    input = new Input({ formats: ALL_FORMATS, source: mediaSource(media, { BlobSource, UrlSource }) });
+    input = new Input({
+      formats: singleFileFormats({ ALL_FORMATS, HLS }),
+      source: mediaSource(media, { BlobSource, UrlSource }),
+    });
 
     const track = await input.getPrimaryVideoTrack();
     if (!track) return failed(id, input, "it has no video track");

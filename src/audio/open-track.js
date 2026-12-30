@@ -5,10 +5,11 @@ import {
   ALL_FORMATS,
   AudioSampleSink,
   BlobSource,
+  HLS,
   Input,
   UrlSource,
 } from "../../node_modules/mediabunny/dist/bundles/mediabunny.mjs";
-import { mediaSource } from "../core/media.js";
+import { mediaSource, singleFileFormats } from "../core/media.js";
 
 // A failure the page can explain; `kind` is one of decode-worker.js's.
 export class DecodeError extends Error {
@@ -25,7 +26,10 @@ export class DecodeError extends Error {
  * @param {import("../core/media.js").Media} media
  */
 export async function openTrack(media) {
-  const input = new Input({ formats: ALL_FORMATS, source: mediaSource(media, { BlobSource, UrlSource }) });
+  const input = new Input({
+    formats: singleFileFormats({ ALL_FORMATS, HLS }),
+    source: mediaSource(media, { BlobSource, UrlSource }),
+  });
   let track;
   try {
     track = await input.getPrimaryAudioTrack();

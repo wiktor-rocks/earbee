@@ -2,7 +2,7 @@
 // Stands in for yt-dlp in the tests (run.cjs hands it to downloader.js), so
 // downloads are tested offline. It reads what downloader.js passes (-f, -o,
 // and the link after "--"), records it in output/fake-yt-dlp-args.json,
-// prints the same tagged lines the real yt-dlp prints with those options,
+// prints the lines --print asks for as the real yt-dlp does (yt-dlp-print.cjs),
 // and acts on the link:
 //   https://fake.test/song      downloads the fixtures: dl-audio.m4a, plus
 //                               dl-video.webm when -f asks for video too
@@ -23,6 +23,7 @@
 //   anything else: 12 results, "<words> 1" … "<words> 12"
 const fs = require("fs");
 const path = require("path");
+const { print } = require("./yt-dlp-print.cjs");
 
 const args = process.argv.slice(2);
 const option = (name) => args[args.indexOf(name) + 1];
@@ -107,11 +108,14 @@ fs.writeFileSync(path.join(__dirname, "output", "fake-yt-dlp-args.json"), JSON.s
   const delay = url.pathname === "/slow" ? 200 : 20;
 
   for (const part of parts) {
-    console.log("[tb-title] fakeId123 Test Song: “Quotes” / Slashes");
-    console.log(`[tb-chapters] ${url.pathname === "/chapters" ? JSON.stringify(CHAPTERS) : "NA"}`);
     const asked = Number(/height<=(\d+)/.exec(option("-f"))?.[1] ?? 1080);
     const best = url.pathname === "/small" ? 480 : 1080;
-    console.log(`[tb-height] ${part.ext === "webm" ? Math.min(asked, best) : "NA"}`);
+    print(args, "before_dl", {
+      id: "fakeId123",
+      title: "Test Song: “Quotes” / Slashes",
+      chapters: url.pathname === "/chapters" ? CHAPTERS : null,
+      height: part.ext === "webm" ? Math.min(asked, best) : null,
+    });
     const source = path.join(fixtures, part.file);
     const total = fs.statSync(source).size;
     const target = option("-o").replace("%(format_id)s", part.id).replace("%(ext)s", part.ext);
@@ -122,6 +126,6 @@ fs.writeFileSync(path.join(__dirname, "output", "fake-yt-dlp-args.json"), JSON.s
     }
     fs.copyFileSync(source, target);
     fs.rmSync(`${target}.part`);
-    console.log(`[tb-file] ${target}`);
+    print(args, "after_move", { filepath: target });
   }
 })();

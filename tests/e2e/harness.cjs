@@ -41,7 +41,9 @@ function prepare() {
 async function createHarness() {
   pageGuard.limitPermissions(session.defaultSession);
   const blocked = [];
+  const filesRead = []; // every file: address the page asked for (the app's own files too)
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
+    if (details.url.startsWith("file:")) filesRead.push(details.url);
     const ok =
       details.url.startsWith("file:") ||
       details.url.startsWith("devtools:") ||
@@ -110,11 +112,12 @@ async function createHarness() {
   });
   // Project files as main.js handles them, with stand-in dialogs: each
   // answers what `projectDialogs` holds (save/locate/choose: a path or null;
+  // network: "look" | "choose" | "cancel";
   // confirm: "save" | "discard" | "cancel") and is recorded in `asked`. A
   // promise there keeps that dialog up until it settles. Each counts as up
   // for its page meanwhile (`dialogsUp`, by webContents id), as main.js counts
   // the real ones.
-  const projectDialogs = { save: null, locate: null, choose: null, confirm: "discard", asked: [] };
+  const projectDialogs = { save: null, locate: null, network: null, choose: null, confirm: "discard", asked: [] };
   const { createProjectFiles, handleProjects } = require(path.join(PROJECT, "electron", "project-files.js"));
   const dialogsUp = new Map();
   const answer = (kind) => async (sender, detail) => {
@@ -132,6 +135,7 @@ async function createHarness() {
   const stubDialogs = {
     save: answer("save"),
     locate: answer("locate"),
+    network: answer("network"), // (only for Windows' paths to another computer)
     confirm: answer("confirm"),
     choose: answer("choose"), // File › Open in a Mac's menu bar
   };
@@ -461,6 +465,7 @@ async function createHarness() {
 
   return {
     blocked,
+    filesRead,
     mediaReads,
     share: mediaFiles.share, // serves a file to the page by URL, as downloads are
     win,

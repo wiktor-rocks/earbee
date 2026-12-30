@@ -19,6 +19,10 @@ import { addSpan, coversAll } from "./spans.js";
 
 /** @typedef {import("./spans.js").Spans} Spans */
 
+// How the main process names what it serves (electron/media-files.js): the
+// only addresses stems are read from, whatever a project says.
+const SERVED = "earbee-media://";
+
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const { min, max } = CONFIG.stems.volume;
 
@@ -92,7 +96,7 @@ export const stemsSection = {
     const urls = {};
     for (const { id } of CONFIG.stems.list) {
       const url = stems.audio?.[id]?.url;
-      if (typeof url !== "string") throw new Error(`the ${id} stem is missing`);
+      if (typeof url !== "string" || !url.startsWith(SERVED)) throw new Error(`the ${id} stem is missing`);
       urls[id] = url;
     }
     loadStems({
