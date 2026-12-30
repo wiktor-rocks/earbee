@@ -291,8 +291,12 @@ module.exports = async function (h) {
   check(
     "…so no panel on the left: the card is in the middle of the window",
     await js(`(() => {
-      const card = document.querySelector(".welcome-drop").getBoundingClientRect();
-      return !document.querySelector(".welcome-side").checkVisibility() && Math.abs(card.left + card.width / 2 - innerWidth / 2) <= 1;
+      const drop = document.querySelector(".welcome-drop");
+      const card = drop.getBoundingClientRect();
+      // Less the scrollbar, there when What's new makes the page taller than the window.
+      let scroller = drop.parentElement;
+      while (scroller.parentElement && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      return !document.querySelector(".welcome-side").checkVisibility() && Math.abs(card.left + card.width / 2 - scroller.clientWidth / 2) <= 1;
     })()`),
   );
   check(

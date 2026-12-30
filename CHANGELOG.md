@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-30: What's new: the owner's note, and one line less
+
+- **What:** the welcome screen's What's new in 0.5.0 has the owner's note above its list, and eight lines instead of nine: "Settings › Shortcuts has a search, and Reset to default asks first" is gone.
+- **Why:** the note was still to be written. Setting your own shortcuts is new in this release, so nobody has seen that list without its search.
+- **How:** data only. With the note, the welcome screen is taller than a small window and scrolls, so topic 02 measures the card's place in the width left beside the scrollbar.
+- **Where:** `src/core/whats-new.js` (`WHATS_NEW`); `tests/e2e/02-welcome.cjs`.
+- **Verified by:** `npm run check`, the unit tests, topic 02, and the card's screenshot: in the tests' 1200 × 800 window the note fills what shows, and the list is below it, a scroll away.
+
 ## 2026-12-29: What's new names the panel at the top or the bottom
 
 - **What:** the welcome screen's What's new in 0.5.0 has a ninth line, its first: "The panel can go at the top or the bottom, for more room for the waveform (Settings › Layout)."
