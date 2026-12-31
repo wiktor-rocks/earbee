@@ -969,6 +969,15 @@ module.exports = async function (h) {
         !(await pill()).menu,
       JSON.stringify({ ready, opened, restarts: updates.restarts }),
     );
+    updates.gone = "The downloaded EarBee 9.9.9 isn't there any more";
+    await js(`updatePill.click()`);
+    await sleep(150);
+    await js(`updateRestart.click()`);
+    await sleep(300);
+    const said = await js(`document.getElementById("notices").textContent`);
+    check("…the downloaded update has gone: the page says so", said.includes(updates.gone), said);
+    updates.gone = "";
+    await js(`document.querySelectorAll("#notices .toast").forEach((t) => t.click())`);
     updates.set({
       kind: "available",
       version: "9.9.9",

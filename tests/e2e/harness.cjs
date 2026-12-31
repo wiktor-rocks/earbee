@@ -266,13 +266,17 @@ async function createHarness() {
     state: null,
     restarts: 0,
     opens: 0,
+    gone: "", // what a restart answers when the downloaded update has gone
     set(state) {
       updates.state = state;
       wc.send("updates:state", state);
     },
   };
   ipcMain.handle("updates:state", () => updates.state);
-  ipcMain.on("updates:restart", () => updates.restarts++);
+  ipcMain.handle("updates:restart", () => {
+    updates.restarts++;
+    return updates.gone ? { ok: false, error: updates.gone } : { ok: true };
+  });
   ipcMain.on("updates:open", () => updates.opens++);
   // The beat model as main.js runs it.
   require(path.join(PROJECT, "electron", "beat-model.js")).handleBeatModel(ipcMain, { utilityProcess });
