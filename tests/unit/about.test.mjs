@@ -37,4 +37,15 @@ describe("the credits", () => {
     const notices = fs.readFileSync(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), "utf8");
     for (const credit of CREDITS) assert.ok(notices.includes(`](${credit.url})`), credit.name);
   });
+
+  test("the app has its licence and the notices in it, with the texts that don't come with their packages", () => {
+    const read = (name) => fs.readFileSync(new URL(`../../${name}`, import.meta.url), "utf8");
+    const { files } = JSON.parse(read("package.json")).build;
+    for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) assert.ok(files.includes(name), name);
+    const notices = read("THIRD_PARTY_NOTICES.md");
+    for (const holder of ["Geraint Luff / Signalsmith Audio Ltd.", "JKU Linz, Austria", "Microsoft Corporation"])
+      assert.match(notices, new RegExp(`Copyright \\(c\\) .*${holder}`));
+    // The MIT text, as in EarBee's own LICENSE.
+    assert.ok(notices.includes(read("LICENSE").trim().split("\n\n").slice(2).join("\n\n")));
+  });
 });

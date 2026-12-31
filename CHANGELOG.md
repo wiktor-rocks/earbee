@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2026-12-31: The licence texts are inside the app
+
+- **What:** every release now has EarBee's own `LICENSE` and `THIRD_PARTY_NOTICES.md` in it. The notices also give the copyright lines and the licence text of Signalsmith Stretch, Beat This! and ONNX Runtime.
+- **Why:** the MIT License asks for its text to come with every copy. Those three don't bring theirs: Signalsmith Stretch and the beat model are copied into EarBee, and ONNX Runtime's npm package has none. The other packages' texts were already in the app.
+- **How:** two names in `package.json`'s `build.files`. The texts are from each project's own repository; they're word for word the same, so the text is there once, under all their copyright lines.
+- **Where:** `THIRD_PARTY_NOTICES.md` ("The licence texts"), `package.json`, `tests/unit/about.test.mjs`.
+- **Verified by:** a new unit test (the names in `files`, the copyright lines, the text as in `LICENSE`), and a packaged Linux build with both files in its `app.asar`. `npm run check`; 813 unit.
+
 ## 2026-12-31: Updates never leave you without EarBee; changes made while it saves are kept; quitting on a Mac
 
 - **What:**

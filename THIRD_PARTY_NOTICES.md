@@ -19,4 +19,35 @@ EarBee itself is MIT-licensed (see [LICENSE](LICENSE)). It is built on, and its 
 
 **The stem model's licence.** Demucs's code is MIT, but its author writes that the licence of its trained weights "is not clear", and that the six-stem model EarBee uses "was trained only on Meta internal dataset, which likely means CC-NC-BY license is applicable, as it was the case for all models released by FAIR" (Demucs's README, "License"). So the model is treated as free for non-commercial use, with credit to Demucs and Meta. It isn't part of EarBee and isn't covered by EarBee's MIT licence: it's a separate download, from [EarBee/models](https://github.com/EarBee/models), whose README says the same.
 
-The full licence texts of the npm packages are in each package's folder under `node_modules/` (and inside the app's `resources/app.asar` in a release).
+## The licence texts
+
+This file and EarBee's `LICENSE` are inside every release, in the app's `resources/app.asar`. So are the licence texts of Mediabunny, wavesurfer.js, electron-updater and the two fonts, each in its package's folder under `node_modules/`. Those of Electron and Chromium are next to the app. The ones that don't come with their packages are here.
+
+**Signalsmith Stretch** (and Signalsmith Linear, which it's built with), **Beat This!** and **ONNX Runtime** are under the MIT License:
+
+```text
+Signalsmith Stretch:  Copyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.
+Signalsmith Linear:   Copyright (c) 2025 Signalsmith Audio
+Beat This!:           Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria
+ONNX Runtime:         Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+ONNX Runtime is itself built on other open-source software, listed with its licences in its [ThirdPartyNotices.txt](https://github.com/microsoft/onnxruntime/blob/v1.30.0/ThirdPartyNotices.txt).

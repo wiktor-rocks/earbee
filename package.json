@@ -88,6 +88,8 @@
       "models/**",
       "assets/logo.webp",
       "assets/icon-512.png",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
       "package.json",
       "!node_modules/onnxruntime-node/bin/napi-v*/!(${platform})/**",
       "!node_modules/onnxruntime-node/bin/napi-v*/${platform}/!(${arch})/**",
