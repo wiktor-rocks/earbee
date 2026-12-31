@@ -4,7 +4,7 @@ EarBee is an Electron app for transcribing music. You open a song or a video, sl
 
 **Files**
 
-- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `fetch-file.js` (fetching it and the stem model), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `page-guard.js` (what the page may do), `app-menu.js` (a Mac's menu bar), `system.js` and `preload.js` (the page's bridge to them).
+- `electron/`: the Electron main process: `main.js` (window, security), `windows.js` (window state, the splash, the video window), `prefs-store.js` (settings and the colour theme), `downloader.js` (yt-dlp), `fetch-file.js` (fetching it and the stem model), `media-files.js` (serving downloads to the page), `project-files.js` (.ebee files), `session-store.js` (the last session), `unsaved-downloads.js` (downloads not kept), `paths.js` (comparing paths), `page-guard.js` (what the page may do), `app-menu.js` (a Mac's menu bar), `updates.js` and `appimage.js` (updates), `leaving.js` (quitting), `system.js` and `preload.js` (the page's bridge to them).
 - `src/`: the page, as ES modules in layers. `core/`, `themes/`, `search/` → `prefs/`, `marks/`, `project/` → `config.js` → `audio/`, `video/`, `waveform.js`, `timeline.js` → `context.js` → `ui/` → `features/` → `app.js`.
 - `index.html` and `style.css`: the page and its look.
 - `assets/`: the logo and icons; `scripts/make-images.py` makes them from the source image.
@@ -42,6 +42,24 @@ The architecture overview, the file map and a list of where to make common chang
 | `tests/run.cjs` (one sequence)           | `tests/run.cjs` + `tests/e2e/`                                                           |
 
 ---
+
+## 2026-12-31: Updates never leave you without EarBee; changes made while it saves are kept; quitting on a Mac
+
+- **What:**
+  1. On Linux, an update that can't be installed leaves the EarBee you have as it was. Before, the AppImage was deleted first, so if the downloaded one had gone or the disk was full, neither was left.
+  2. "Restart and update now" with the downloaded update gone closes nothing: it says so and downloads it again. If installing fails after the windows have closed, a window opens again and says why. Before, EarBee went on running without one.
+  3. Cancel at "Restart and update now" is remembered: closing EarBee later just closes it. The video window stays open too.
+  4. An AppImage in a folder EarBee can't write to (such as `/opt`) says that a new version is out, with the link, instead of "Update ready".
+  5. Marks and other changes made while a project is being saved, before another file opens or the window closes, are saved too. Save, once chosen, isn't asked again. A second file opened meanwhile is refused with a message, not mixed in.
+  6. On a Mac, ⌘Q (or logging out) with unsaved changes quits once you've chosen Save or Don't save. Before, only the window closed. Cancel forgets the quit.
+- **Why:** findings of the full code review, fixed before the release. The changes lost while the window closes were found on the way.
+- **How:**
+  - `electron/appimage.js` takes the place of electron-updater's `doInstall`: a rename over the old file, or, from another disk, a copy next to it first and then a rename. The old file is deleted last, and only if the new one has another name. The names are chosen as before.
+  - The update's size is noted once electron-updater has checked it, and looked at again before anything closes.
+  - `confirmUnsaved` and `saveToLeave` look again after each save, until nothing is unsaved. `openInstead` lets one file open at a time, from the question to the end of the load.
+  - `electron/leaving.js` remembers the quit that a window's question stopped. Every Cancel, also in the page's Save as (`project:stay`), forgets it and the restart.
+- **Where:** new `electron/appimage.js`, `electron/leaving.js`; `electron/updates.js`, `electron/project-files.js` (`guardClose`), `electron/main.js`, `electron/preload.js`, `src/features/project/index.js`, `src/features/download.js`, `src/features/updates.js`; tests in `tests/unit/` (`updates`, `leaving`, `close-guard`), `tests/e2e/24-autosave.cjs`.
+- **Verified by:** the new tests, which failed on the old code first. Real updates between two AppImages from a local server: on quitting, with Restart and update now, from another disk, with a name of its own, with the downloaded file deleted, and in a locked folder; and a really full (small) disk. The quit order in real Electron, taking the Mac's path on Linux. `npm run check`; 812 unit, topics 03, 09, 16, 22, 23 and 24 (324 e2e), 48 smoke. Not checked: a real Mac, updating on Windows.
 
 ## 2026-12-31: Saving never replaces the wrong file, or a newer version without asking
 

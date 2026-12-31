@@ -16,7 +16,7 @@ import { isTextField } from "../ui/shortcuts.js";
 import { readStored, store } from "../ui/storage.js";
 import { notify } from "../ui/toast.js";
 import { isLoading, withLoading } from "./open-file.js";
-import { confirmUnsaved, loadMedia } from "./project/index.js";
+import { loadMedia, openInstead } from "./project/index.js";
 
 /**
  * @typedef {object} DownloadProgress
@@ -68,8 +68,13 @@ function describeDownload({ stage, part = 1, parts = 1, fraction, eta }, kind = 
 // Downloads `url` (in the main process) and opens the file. Canceling just
 // returns to what was there before.
 async function downloadLink(url, kind, maxHeight) {
-  if (!bridge || !(await confirmUnsaved())) return;
+  if (!bridge) return;
   const withChapters = dom.downloadChapters.checked; // as the dialog was left
+  await openInstead(() => downloadAndOpen(url, kind, maxHeight, withChapters));
+}
+
+/** @param {string} url @param {string} kind @param {number} maxHeight @param {boolean} withChapters */
+function downloadAndOpen(url, kind, maxHeight, withChapters) {
   return withLoading(url, async (signal) => {
     setLoadingStatus(describeDownload({ stage: "download", fraction: 0 }, kind), true);
     const cancel = () => bridge.cancelDownload();

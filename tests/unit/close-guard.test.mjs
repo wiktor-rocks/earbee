@@ -45,6 +45,7 @@ function setUp({
   const ipcMain = Object.assign(new EventEmitter(), { removeListener: EventEmitter.prototype.removeListener });
   const status = { running };
   const discarded = [];
+  const stayed = [];
   guardClose(win, {
     ipcMain,
     dialogs,
@@ -55,6 +56,7 @@ function setUp({
       discarded.push(sender.id);
       if (discardFails) throw new Error("EPERM: the file is held");
     },
+    onStay: () => stayed.push(true),
   });
   // close(), then the dialogs' answers.
   const close = async () => {
@@ -66,7 +68,7 @@ function setUp({
     ipcMain.emit("project:save-failed", { sender: contents });
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { win, contents, asked, close, status, ipcMain, discarded, saveFails };
+  return { win, contents, asked, close, status, ipcMain, discarded, stayed, saveFails };
 }
 
 test("nothing unsaved and nothing running: it just closes", async () => {
@@ -189,4 +191,36 @@ test("another window's failed save isn't this one's", async () => {
   ipcMain.emit("project:save-failed", { sender: { id: 8 } });
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(asked, []);
+});
+
+test("every Cancel says the window stays, so a quit that closed it is off", async () => {
+  const canceled = setUp({ dirty: true, choice: "cancel" });
+  await canceled.close();
+  assert.equal(canceled.stayed.length, 1, "at the unsaved changes");
+
+  const kept = setUp({ running: "separate", closeAnyway: false });
+  await kept.close();
+  assert.equal(kept.stayed.length, 1, "at what's still running");
+
+  const saveAs = setUp({ dirty: true, choice: "save" });
+  await saveAs.close();
+  assert.equal(saveAs.stayed.length, 0, "not while it saves");
+  saveAs.ipcMain.emit("project:stay", { sender: { id: 8 } });
+  assert.equal(saveAs.stayed.length, 0, "another window's Cancel is that window's");
+  saveAs.ipcMain.emit("project:stay", { sender: saveAs.contents });
+  assert.equal(saveAs.stayed.length, 1, "in the page's Save as");
+
+  const failed = setUp({ dirty: true, autosave: true, choice: "cancel" });
+  await failed.close();
+  await failed.saveFails();
+  assert.equal(failed.stayed.length, 1, "after a save that failed");
+});
+
+test("closing never says it stays when it closes", async () => {
+  for (const options of [{}, { dirty: true }, { running: "download" }]) {
+    const { win, close, stayed } = setUp(options);
+    await close();
+    assert.equal(win.closed, true);
+    assert.equal(stayed.length, 0);
+  }
 });

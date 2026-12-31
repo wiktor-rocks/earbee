@@ -189,7 +189,8 @@ contextBridge.exposeInMainWorld("earbee", {
     setDirty: (dirty, name) => ipcRenderer.send("project:dirty", Boolean(dirty), String(name ?? "")),
     // The window is closing and the user chose Save (or the project saves
     // itself): `callback` saves, then calls close(), or saveFailed() if it
-    // couldn't, which asks Save / Don't save / Cancel.
+    // couldn't, which asks Save / Don't save / Cancel, or stay() if the
+    // user canceled.
     onSaveThenClose(callback) {
       const listener = () => callback();
       ipcRenderer.on("project:save-then-close", listener);
@@ -197,6 +198,7 @@ contextBridge.exposeInMainWorld("earbee", {
     },
     close: () => ipcRenderer.send("project:close"),
     saveFailed: () => ipcRenderer.send("project:save-failed"),
+    stay: () => ipcRenderer.send("project:stay"),
   },
 
   // Recent files (src/features/recent.js, electron/recent-files.js). The
@@ -289,7 +291,8 @@ contextBridge.exposeInMainWorld("earbee", {
       ipcRenderer.on("updates:state", listener);
       return () => ipcRenderer.removeListener("updates:state", listener);
     },
-    restart: () => ipcRenderer.send("updates:restart"),
+    // { ok }, or { ok: false, error }: the downloaded update has gone.
+    restart: () => ipcRenderer.invoke("updates:restart"),
     openRelease: () => ipcRenderer.send("updates:open"),
   },
 

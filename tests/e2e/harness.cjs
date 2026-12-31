@@ -193,10 +193,11 @@ async function createHarness() {
   // Closing (guardClose isn't wired here: the window never closes): what the
   // page answers when asked to save, then close. askToClose() asks it, as
   // guardClose does after Save; `closeReplies` records "close" (saved, close
-  // now) and "save-failed" (couldn't save: ask again).
+  // now), "save-failed" (couldn't save: ask again) and "stay" (canceled).
   const closeReplies = [];
   ipcMain.on("project:close", () => closeReplies.push("close"));
   ipcMain.on("project:save-failed", () => closeReplies.push("save-failed"));
+  ipcMain.on("project:stay", () => closeReplies.push("stay"));
   handleRecentFiles(ipcMain, recentFiles, {
     mediaFiles,
     projectFiles,

@@ -85,6 +85,7 @@ const { createUnsavedDownloads, BEAT_MS } = require("./unsaved-downloads");
 const { handleSplash, loadWindowState, rememberWindowState, showAfterSplash } = require("./windows");
 const { allowVideoWindow, handleVideoWindows, videoWindowOwner } = require("./windows"); // Video window (src/features/video-window/)
 const { handleStems } = require("./stems"); // Stems (src/features/stems/)
+const { handleLeaving } = require("./leaving");
 const { handleUpdates, updateMode } = require("./updates"); // Updates (src/features/updates.js)
 const { limitPermissions, trustedIpc } = require("./page-guard");
 const { fileUrl } = require("./paths");
@@ -302,6 +303,19 @@ let updates = null; // Updates (src/features/updates.js), once ready
 let sessions = null; // The last session (session-store.js), once ready
 let prefsStore = null; // The settings (prefs-store.js), once ready
 
+// Quitting, and restarting for an update, once the last window has closed.
+const leaving = handleLeaving(app, {
+  platform: process.platform,
+  updates: () => updates,
+  openAgain(problem) {
+    const win = createWindow();
+    // Once it shows: until then, it's behind the splash.
+    win.once("show", () =>
+      dialog.showMessageBox(win, { type: "error", message: "EarBee wasn't updated", detail: problem }),
+    );
+  },
+});
+
 // The app's own windows (not the video window, which stays black).
 const mainWindows = new Set();
 
@@ -353,6 +367,7 @@ function createWindow() {
     autosave: () => prefsStore?.get("general")?.autosave === true,
     // Don't save: the last session doesn't offer back what was thrown away.
     onDiscard: (contents) => sessions?.discard(contents.id),
+    onStay: leaving.stayed,
   });
   handleRendererCrash(win, dialog);
   win.loadURL(fileUrl(path.join(ROOT, "index.html"))); // not loadFile: see fileUrl
@@ -492,7 +507,8 @@ app.whenReady().then(() => {
     pages: () => [...mainWindows].map((win) => win.webContents),
     fetch: net.fetch,
     openExternal: (url) => shell.openExternal(url).catch((error) => console.warn("Couldn't open the link:", error)),
-    windows: () => BrowserWindow.getAllWindows(),
+    windows: () => [...mainWindows],
+    appImage: process.platform === "linux" ? (process.env.APPIMAGE ?? null) : null,
   });
   createWindow();
 
@@ -505,17 +521,4 @@ app.whenReady().then(() => {
       createWindow();
     }
   });
-});
-
-app.on("window-all-closed", () => {
-  // Updates: "Restart and update now" closed them; install and start again.
-  // (The new one starts while this one is still quitting: it mustn't
-  // find the lock held, or it would quit too.)
-  if (updates?.restartPending()) {
-    app.releaseSingleInstanceLock();
-    return updates.restart();
-  }
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
 });

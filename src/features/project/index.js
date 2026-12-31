@@ -29,7 +29,7 @@ import { hasAudio, marks, player } from "../../context.js";
 import { AppError } from "../../core/errors.js";
 import { isProjectName } from "../../project/format.js";
 import { showsUnsaved } from "../../project/unsaved.js";
-import { dom, guarded, onClick, reportError, showNotice } from "../../ui/dom.js";
+import { dom, onClick, reportError, showNotice } from "../../ui/dom.js";
 import { getPrefs, onPrefsChange } from "../../ui/prefs.js";
 import { isTextField } from "../../ui/shortcuts.js";
 import { notify } from "../../ui/toast.js";
@@ -71,6 +71,7 @@ import { SECTIONS } from "./sections.js";
  * @property {(callback: () => void) => () => void} onSaveThenClose
  * @property {() => void} close
  * @property {() => void} saveFailed
+ * @property {() => void} stay
  */
 const bridge = /** @type {ProjectBridge | undefined} */ (/** @type {any} */ (window).earbee?.project);
 
@@ -265,29 +266,62 @@ async function autosaveNow() {
   }
 }
 
+// Whether there are unsaved changes, looked at now. (A name still being
+// typed is one too.)
+function hasUnsaved() {
+  commitTyping();
+  checkDirty();
+  return session.dirty;
+}
+
 /**
  * Before what is open is replaced: if it has unsaved changes, Save / Don't
  * save / Cancel (a project that saves itself: saved, without asking,
  * unless that save fails). Resolves true to go ahead.
+ *   The page can be used while a save is writing, which takes a while with
+ * stems or a video inside: what was changed meanwhile is saved too, until
+ * nothing is unsaved. Save, once chosen, isn't asked again.
  */
-export async function confirmUnsaved() {
-  commitTyping(); // a name still being typed is a change too
-  checkDirty();
-  if (!bridge || !session.dirty) return true;
-  if (autosaveOn() && session.path) {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = 0;
-    const saved = await writeProject(OPEN_PROJECT, { quiet: true }).catch((error) => {
-      reportError(error);
-      return false;
-    });
-    if (saved) return true;
+async function confirmUnsaved() {
+  let saving = false; // Save was chosen
+  while (bridge && hasUnsaved()) {
+    if (autosaveOn() && session.path && !saving) {
+      clearTimeout(autosaveTimer);
+      autosaveTimer = 0;
+      const saved = await writeProject(OPEN_PROJECT, { quiet: true }).catch((error) => {
+        reportError(error);
+        return false;
+      });
+      if (saved) continue;
+    }
+    const choice = saving ? "save" : await bridge.confirm(session.name ?? "");
+    if (choice === "discard") {
+      await changesThrownAway(); // not brought back later either
+      return true;
+    }
+    if (choice !== "save" || !(await saveProject())) return false;
+    saving = true;
   }
-  const choice = await bridge.confirm(session.name ?? "");
-  if (choice === "save") return saveProject();
-  if (choice !== "discard") return false;
-  await changesThrownAway(); // not brought back later either
   return true;
+}
+
+let opening = false; // from the question about unsaved changes until the file has loaded
+
+/**
+ * Opens something in place of what is open: asks about unsaved changes,
+ * then runs `open`. One at a time: while the first waits for a save, a
+ * second would mix its file with it.
+ * @param {() => unknown} open
+ */
+export async function openInstead(open) {
+  if (isLoading()) return;
+  if (opening) return notify("Already opening another file", "It opens once your changes are saved.");
+  opening = true;
+  try {
+    if (await confirmUnsaved()) await open();
+  } finally {
+    opening = false;
+  }
 }
 
 /* ---------- Sessions ---------- */
@@ -392,7 +426,10 @@ function restoreChanges(projectSections, sessionSections) {
  * if there are any). If the project was saved since, as saved.
  */
 export async function openLastSession() {
-  if (!lastSession || !(await confirmUnsaved())) return;
+  if (lastSession) await openInstead(reopenLastSession);
+}
+
+async function reopenLastSession() {
   const opened = await lastSession.open();
   if (!opened.ok) {
     if (opened.error) throw new AppError(opened.error);
@@ -453,10 +490,12 @@ async function openProjectWith(project, signal, kept) {
  * @param {File | undefined} file
  */
 export async function openFile(file) {
-  if (!file || !(await confirmUnsaved())) return;
-  if (!isProjectName(file.name)) return openMedia(file);
-  if (!bridge) throw new AppError("Projects can only be opened in the EarBee app.");
-  return showOpenedProject(await bridge.open(file));
+  if (!file) return;
+  await openInstead(async () => {
+    if (!isProjectName(file.name)) return openMedia(file);
+    if (!bridge) throw new AppError("Projects can only be opened in the EarBee app.");
+    return showOpenedProject(await bridge.open(file));
+  });
 }
 
 /**
@@ -466,9 +505,8 @@ export async function openFile(file) {
  * @param {string} id
  */
 export async function openRecent(id) {
-  if (!recent || !(await confirmUnsaved())) return;
-  const opened = await recent.open(id);
-  return opened.ok && !opened.sections ? openMedia(opened.media) : showOpenedProject(opened);
+  if (!recent) return;
+  await openInstead(async () => showOpened(await recent.open(id)));
 }
 
 /**
@@ -483,10 +521,11 @@ export async function openChosen() {
   if (!bridge?.choose || !bridge.openChosen) return;
   const chosen = await bridge.choose();
   if (!chosen.ok) return showOpenedProject(chosen);
-  if (!(await confirmUnsaved())) return;
-  const opened = await bridge.openChosen();
-  return opened.ok && !opened.sections ? openMedia(opened.media) : showOpenedProject(opened);
+  await openInstead(async () => showOpened(await bridge.openChosen?.()));
 }
+
+/** What the main process opened: a project, or a song or video. */
+const showOpened = (opened) => (opened.ok && !opened.sections ? openMedia(opened.media) : showOpenedProject(opened));
 
 /** @param {import("../../core/media.js").Media} media */
 const openMedia = (media) =>
@@ -640,6 +679,33 @@ export function saveProject() {
 export const isSaveDialogOpen = () => dom.saveDialog.open;
 
 /**
+ * Saves before the window closes, and says how it ended: "saved" (or there
+ * was nothing to save: it can close), "failed" (shown; the main process then
+ * asks Save / Don't save / Cancel, so it can still be left) or "canceled"
+ * (it stays). What's changed while it's being written is saved too, as in
+ * confirmUnsaved.
+ *   A file still loading stops first: a save waits for nothing to be
+ * loading, and closing means the new file isn't wanted. What's open then is
+ * the file from before it (saved as asked), or the new one, which has
+ * nothing unsaved.
+ * @returns {Promise<"saved" | "canceled" | "failed">}
+ */
+async function saveToLeave() {
+  await stopLoading();
+  while (hasUnsaved()) {
+    if (!session.path) {
+      const outcome = await askSaveAs();
+      if (outcome !== "saved") return outcome;
+      continue;
+    }
+    const saved = await writeProject(OPEN_PROJECT);
+    if (saved === null) return "canceled";
+    if (!saved) return hasAudio() && hasUnsaved() ? "failed" : "saved"; // or nothing to save (any more)
+  }
+  return "saved";
+}
+
+/**
  * Binds saving and opening; resolves once the welcome screen's offer of the
  * last session is in place.
  */
@@ -678,39 +744,17 @@ export function bindProject() {
   });
   player.transport.on("state", () => scheduleAutosave());
 
-  // The window is closing and the user chose Save.
-  // Closing with unsaved changes, and Save chosen (or the project saves
-  // itself): saved, then closed. If it couldn't be written, the main
-  // process asks Save / Don't save / Cancel, so it can still be left.
-  // (Save As canceled: the window just stays open.) A file still loading
-  // stops first: a save waits for nothing to be loading, and closing means
-  // the new file isn't wanted. What's open then is the file from before
-  // it (saved as asked), or the new one, which has nothing unsaved.
-  bridge.onSaveThenClose(
-    guarded(async () => {
-      await stopLoading();
-      checkDirty();
-      if (!session.dirty) return bridge.close();
-      if (!session.path) {
-        const outcome = await askSaveAs();
-        if (outcome === "saved") bridge.close();
-        else if (outcome === "failed") bridge.saveFailed();
-        return;
-      }
-      try {
-        const saved = await writeProject(OPEN_PROJECT);
-        if (saved) bridge.close();
-        else if (saved === null)
-          return; // canceled: the window stays
-        else if (!hasAudio())
-          bridge.close(); // nothing to save
-        else bridge.saveFailed();
-      } catch (error) {
-        reportError(error);
-        bridge.saveFailed();
-      }
-    }),
-  );
+  // The window is closing, and Save was chosen (or the project saves
+  // itself).
+  bridge.onSaveThenClose(async () => {
+    const end = await saveToLeave().catch((error) => {
+      reportError(error);
+      return "failed";
+    });
+    if (end === "saved") bridge.close();
+    else if (end === "failed") bridge.saveFailed();
+    else bridge.stay();
+  });
 
   return bindLastSession({
     session: () => ({

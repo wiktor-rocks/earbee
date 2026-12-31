@@ -379,7 +379,7 @@ module.exports = async function (h) {
   const failedProject = await readOnly(() => closing());
   check(
     "closing a song whose Save As fails asks again; canceled, it stays; saved, it closes",
-    JSON.stringify([failedAs, canceledAs, savedAs]) === JSON.stringify([["save-failed"], [], ["close"]]),
+    JSON.stringify([failedAs, canceledAs, savedAs]) === JSON.stringify([["save-failed"], ["stay"], ["close"]]),
     JSON.stringify({ failedAs, canceledAs, savedAs }),
   );
   check(
@@ -387,7 +387,65 @@ module.exports = async function (h) {
     JSON.stringify(failedProject) === JSON.stringify(["save-failed"]),
     JSON.stringify(failedProject),
   );
-  projectDialogs.confirm = "discard"; // what's left unsaved here, for the next open
+  setSaveDelay(1000);
+  const changedClosing = await closing(async () => {
+    await addMark(4);
+    await sleep(1800);
+  });
+  setSaveDelay(0);
+  check(
+    "a mark made while the window saves before closing is saved too, then it closes",
+    JSON.stringify(changedClosing) === JSON.stringify(["close"]) && marksIn(path.join(folder, "closing.ebee")) === 3,
+    JSON.stringify({ changedClosing, marks: marksIn(path.join(folder, "closing.ebee")) }),
+  );
+
+  /* ---------- Changed while it saves before another file opens ---------- */
+
+  // With Save chosen, then with a project that saves itself: the mark made
+  // meanwhile is in the file too, Save isn't asked twice, and a second file
+  // opened meanwhile is refused, not mixed in.
+  const busy = path.join(folder, "busy.ebee");
+  const slowly = [];
+  for (const itself of [false, true]) {
+    await setAutosave(false);
+    fs.rmSync(busy, { force: true });
+    await open(song("busy.wav"));
+    await ensurePaused();
+    await addMark(1);
+    await saveAs(busy);
+    await addMark(2);
+    await setAutosave(itself);
+    projectDialogs.confirm = "save";
+    const asked = projectDialogs.asked.length;
+    await clearToasts();
+    setSaveDelay(1000);
+    await setFiles(song("wanted.wav"));
+    await sleep(300);
+    await addMark(3);
+    await setFiles(song("second.wav"));
+    await sleep(300);
+    const said = JSON.stringify(await toasts());
+    await sleep(2500);
+    setSaveDelay(0);
+    await idle();
+    slowly.push({
+      itself,
+      marks: marksIn(busy),
+      title: await title(),
+      asked: projectDialogs.asked.slice(asked).filter(([kind]) => kind === "confirm").length,
+      refused: said.includes("Already opening another file"),
+    });
+    projectDialogs.confirm = "cancel";
+  }
+  check(
+    "a mark made while a project saves before another file opens is saved too; Save is asked once; one file at a time",
+    slowly.every(
+      ({ itself, marks, title, asked, refused }) =>
+        marks === 3 && title.includes("wanted.wav") && asked === (itself ? 0 : 1) && refused,
+    ),
+    JSON.stringify(slowly),
+  );
+  projectDialogs.confirm = "discard"; // nothing is left unsaved here, for the next open
   await open(song("after-closing.wav"));
   projectDialogs.confirm = "cancel";
   await setAutosave(true);
@@ -422,7 +480,9 @@ module.exports = async function (h) {
   await sleep(600);
   check(
     "…closing asks what to do with it; Cancel keeps the window open",
-    projectDialogs.asked.at(-1)?.[0] === "changed" && closeReplies.length === 0 && marksIn(synced) === 0,
+    projectDialogs.asked.at(-1)?.[0] === "changed" &&
+      JSON.stringify(closeReplies) === JSON.stringify(["stay"]) &&
+      marksIn(synced) === 0,
     JSON.stringify({ asked: projectDialogs.asked.at(-1), closeReplies }),
   );
   projectDialogs.changed = "replace";

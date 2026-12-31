@@ -676,8 +676,13 @@ function handleProjects(
  *   then a project with unsaved changes is saved without asking (a song not
  *   yet a project still asks), unless that save fails.
  * @param {(contents: any) => void} [options.onDiscard] The user chose Don't save.
+ * @param {() => void} [options.onStay] The window stays open after all: Cancel here, or in the page's
+ *   Save as ("project:stay"). A quit or a restart that closed it is off (leaving.js).
  */
-function guardClose(win, { ipcMain, dialogs, state, busy = () => null, autosave = () => false, onDiscard = () => {} }) {
+function guardClose(
+  win,
+  { ipcMain, dialogs, state, busy = () => null, autosave = () => false, onDiscard = () => {}, onStay = () => {} },
+) {
   const contents = win.webContents;
   const id = contents.id;
   let asking = false;
@@ -705,7 +710,7 @@ function guardClose(win, { ipcMain, dialogs, state, busy = () => null, autosave 
         console.warn("Couldn't forget the last session's changes:", error);
       }
       leave();
-    }
+    } else onStay();
   }
   win.on("close", async (event) => {
     if (leaving) return;
@@ -716,7 +721,7 @@ function guardClose(win, { ipcMain, dialogs, state, busy = () => null, autosave 
     if (asking) return;
     asking = true;
     try {
-      if (running && !(await dialogs.confirmBusy?.(contents, running))) return;
+      if (running && !(await dialogs.confirmBusy?.(contents, running))) return onStay();
       if (!page?.dirty) return leave();
       await decide(page.name, !(autosave() && page.name));
     } finally {
@@ -738,10 +743,14 @@ function guardClose(win, { ipcMain, dialogs, state, busy = () => null, autosave 
       asking = false;
     }
   };
+  // Its Save as was canceled, or saving over a changed project.
+  const stay = (event) => event.sender === contents && onStay();
   ipcMain.on("project:close", close);
+  ipcMain.on("project:stay", stay);
   ipcMain.on("project:save-failed", saveFailed);
   win.on("closed", () => {
     ipcMain.removeListener("project:close", close);
+    ipcMain.removeListener("project:stay", stay);
     ipcMain.removeListener("project:save-failed", saveFailed);
   });
 }

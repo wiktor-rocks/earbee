@@ -104,6 +104,8 @@ electron/          The main process (CommonJS, Node)
   media-files.js     serves downloaded files (or a slice of one) to the page by private URL
   project-files.js   reads and writes project files (.ebee); the close guard
   session-store.js   keeps the last session as you go (last-session/), to offer it back
+  updates.js         looks for a newer EarBee; appimage.js puts a new AppImage in place
+  leaving.js         what happens once the last window has closed: quitting, updating
   system.js          available memory; recovering from a crashed page
   beat-model.js      runs the beat model for the page, in a utility process
                      (beat-model-process.js) on the native ONNX Runtime

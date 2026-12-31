@@ -7,7 +7,8 @@
  *              EarBee quits: "Update ready". A click opens a menu with
  *              "Restart and update now" (each window asks about unsaved
  *              work first, as when quitting).
- *   available  On a Mac, which can't update itself: "EarBee 0.3.1 is out".
+ *   available  On a Mac, which can't update itself (nor can an AppImage in
+ *              a folder EarBee can't write to): "EarBee 0.3.1 is out".
  *              A click opens the release's page, to download it.
  * Each new version is also said once in the notifications (ui/toast.js).
  * Nothing shows outside a packaged EarBee: the main process doesn't check.
@@ -16,6 +17,7 @@
  * pill"), electron/updates.js and the lines marked "Updates (".
  * ===================================================================== */
 
+import { AppError } from "../core/errors.js";
 import { $, onClick } from "../ui/dom.js";
 import { bindMenu } from "../ui/menu.js";
 import { notify } from "../ui/toast.js";
@@ -63,7 +65,10 @@ export function bindUpdates() {
     canOpen: () => state?.kind === "ready",
   });
   for (const pill of pills) onClick(pill, () => state?.kind === "available" && bridge.openRelease());
-  onClick($("updateRestart"), () => bridge.restart());
+  onClick($("updateRestart"), async () => {
+    const answer = await bridge.restart();
+    if (!answer.ok) throw new AppError(answer.error); // the downloaded one has gone; nothing closed
+  });
 
   bridge.onState(render);
   bridge.state().then((current) => current && render(current));
