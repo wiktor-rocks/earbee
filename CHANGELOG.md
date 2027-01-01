@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2027-01-01: Electron 44.13.4
+
+- **What:** EarBee runs on Electron 44.13.4 (was 44.12.1), with the security and stability fixes of the 44 line since.
+- **Why:** they include fixes to Chromium, V8 and libvpx, which decodes WebM video, and EarBee opens files from other people. It's done before the release is built, so the release has them. It stays on 44: a new major version (45) is for after the release.
+- **How:** `npm install --save-dev electron@^44.13.4`. Only Electron's own entry in the lock file changes, and no code.
+- **Where:** `package.json`, `package-lock.json`.
+- **Verified by:** `npm run check`; 813 unit; all 26 e2e topics, run in parts; 48 smoke, from the source and on an AppImage. Topic 03's "no forward jumps (smooth)" fails now and then while the computer is busy (load 9 to 18 on 8 cores), on 44.12.1 as well; with nothing beside it, it passes. Not checked: Windows, a Mac, smoothness in a real window.
+
 ## 2026-12-31: The licence texts are inside the app
 
 - **What:** every release now has EarBee's own `LICENSE` and `THIRD_PARTY_NOTICES.md` in it. The notices also give the copyright lines and the licence text of Signalsmith Stretch, Beat This! and ONNX Runtime.
