@@ -17,6 +17,7 @@ export const WHATS_NEW = {
   // The owner's own words, one or two sentences; empty: no note on the card.
   note: "Thank you all for downloading EarBee! I never expected it to be more than a personal tool, but it's been downloaded hundreds of times. Here's what's new in this release:",
   items: [
+    "Projects are safer: saving never loses the stems or the song inside.",
     "The panel can go at the top or the bottom, for more room for the waveform (Settings › Layout).",
     "Undo and redo for marks and regions.",
     "On a Mac, the menu bar has File › Open, Open Recent, Save and the rest.",

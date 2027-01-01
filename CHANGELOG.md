@@ -43,6 +43,13 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2027-01-01: What's New: a line about safer projects
+
+- **What:** the welcome screen's What's New card starts with "Projects are safer: saving never loses the stems or the song inside."
+- **Why:** it's probably the most important fix in 0.5.0, and the card didn't mention it. The owner approved the words.
+- **Where:** `src/core/whats-new.js` (`WHATS_NEW.items`).
+- **Verified by:** `npm run check`; 813 unit; `TB_TOPICS=02 npm test` (the welcome screen), with its smoke test.
+
 ## 2027-01-01: What's New: the owner's note for 0.5.0
 
 - **What:** the note on the welcome screen's What's New card thanks people for the downloads and leads into the list. The sentence about the next releases being mostly polishing is gone.
