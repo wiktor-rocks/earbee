@@ -15,7 +15,7 @@
 export const WHATS_NEW = {
   version: "0.5.0",
   // The owner's own words, one or two sentences; empty: no note on the card.
-  note: "Thank you all for downloading EarBee! I never expected it to be more than a personal tool, but it's been downloaded hundreds of times. I feel it now does most of what a player like this should, so unless there's a really cool idea I haven't thought of, the next releases will mostly be about polishing what's already there and fixing bugs. Here's what's new in this one, with the full release notes linked below.",
+  note: "Thank you all for downloading EarBee! I never expected it to be more than a personal tool, but it's been downloaded hundreds of times. Here's what's new in this release:",
   items: [
     "The panel can go at the top or the bottom, for more room for the waveform (Settings › Layout).",
     "Undo and redo for marks and regions.",

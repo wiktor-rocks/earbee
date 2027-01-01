@@ -43,6 +43,13 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2027-01-01: What's New: the owner's note for 0.5.0
+
+- **What:** the note on the welcome screen's What's New card thanks people for the downloads and leads into the list. The sentence about the next releases being mostly polishing is gone.
+- **Why:** the owner's own words for the release.
+- **Where:** `src/core/whats-new.js` (`WHATS_NEW.note`).
+- **Verified by:** `npm run check`; 813 unit.
+
 ## 2027-01-01: A click on the loop's time goes to its start
 
 - **What:** the loop's time in the side panel (↻ start–end) is a button: a click goes to the loop's start, as a click on a mark's time goes to the mark. It works with the loop on or off, and while playing it plays on from there. It lights up under the pointer, and its tooltip says so.
