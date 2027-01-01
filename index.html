@@ -757,13 +757,13 @@
             </div>
 
             <!-- The A–B loop: its span (renderLoopInfo in ui/dom.js), dimmed while
-                 it's off, and ✕ to remove it, as a mark has; with none, how to
-                 make one. -->
+                 it's off; a click goes to its start, as a mark's time does.
+                 Then ✕ to remove it, as a mark has; with none, how to make one. -->
             <div class="dock-group loop-group">
               <div class="dock-title">
                 <h2>Loop</h2>
               </div>
-              <output id="loopInfo" class="chip-button loop-info" aria-label="Loop" hidden></output>
+              <button id="loopInfo" type="button" class="chip-button loop-info" hidden></button>
               <button
                 id="loopClear"
                 class="icon-button small loop-clear"

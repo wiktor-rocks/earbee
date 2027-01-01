@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2027-01-01: A click on the loop's time goes to its start
+
+- **What:** the loop's time in the side panel (↻ start–end) is a button: a click goes to the loop's start, as a click on a mark's time goes to the mark. It works with the loop on or off, and while playing it plays on from there. It lights up under the pointer, and its tooltip says so.
+- **Why:** the owner: "just like a mark has a timestamp which can be clicked on, I want the loop to have the same". The start and stop points' times were buttons already; the loop's was the only one that wasn't.
+- **How:** `#loopInfo` is a `<button>` instead of an `<output>`, and a click seeks to `loopRegion.start`, so the start point moves there too, as with a mark. It's as wide as its text now, so only that lights up; the ✕ keeps its place, and a time too long for the line ends in "…".
+- **Where:** `index.html` (the Loop section), `src/features/playback.js` (`bindTransportButtons`), `src/ui/dom.js` (`renderLoopInfo`), `style.css` ("Sound dock", "The panel as a bar"), `docs/glossary.md` (Loop), `tests/e2e/03-audio-and-loop.cjs`.
+- **Verified by:** `npm run check`; `TB_TOPICS=03,14 npm test`: 813 unit, 130 e2e (new in 03: a real click with the loop off, on, and while playing), 48 smoke. Its look checked on screenshots: the side panel, a time too long for it, the panel at the bottom. Not checked: by hand in `npm start`.
+
 ## 2027-01-01: Electron 44.13.4
 
 - **What:** EarBee runs on Electron 44.13.4 (was 44.12.1), with the security and stability fixes of the 44 line since.

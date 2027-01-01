@@ -173,6 +173,8 @@ export function bindTransportButtons() {
   onClick(dom.stepSize, (event) => cycleStepSize(event.shiftKey ? -1 : 1));
   onClick(dom.startPointButton, () => player.transport.seek(startPoint()));
   onClick(dom.stopPointButton, () => stopPoint !== null && player.transport.seek(stopPoint));
+  // The loop's time, on or off: to its start, as a region's time in the marks list.
+  onClick(dom.loopInfo, () => loopRegion && player.transport.seek(loopRegion.start));
   onClick(dom.loopClear, clearLoop);
 }
 

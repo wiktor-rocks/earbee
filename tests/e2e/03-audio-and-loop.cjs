@@ -21,6 +21,7 @@ module.exports = async function (h) {
     sample,
     ensurePaused,
     check,
+    near,
     sleep,
     FIXTURES,
   } = h;
@@ -449,6 +450,45 @@ module.exports = async function (h) {
     JSON.stringify(clear),
   );
   await shot("loop-clear.png");
+
+  // The loop's time goes to the loop's start, as a mark's time does, on or
+  // off, paused or playing; keys go to the shortcuts after it.
+  const clickLoopTime = async () => {
+    const at = await js(
+      `(() => { const r = loopInfo.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
+    );
+    wc.sendInputEvent({ type: "mouseDown", ...at, button: "left", clickCount: 1 });
+    wc.sendInputEvent({ type: "mouseUp", ...at, button: "left", clickCount: 1 });
+    await sleep(150);
+  };
+  const loopStart = () => js("(async () => (await import('./src/features/playback.js')).getLoopRegion().start)()");
+  await click(12);
+  await clickLoopTime();
+  const offAt = await pos();
+  key("L"); // on
+  await click(12);
+  await clickLoopTime();
+  const onAt = await pos();
+  const startsAt = await loopStart();
+  check(
+    "a click on the loop's time goes to its start, with the loop off and on, and gives its focus back",
+    near(offAt, startsAt, 0.01) && near(onAt, startsAt, 0.01) && (await js("document.activeElement === document.body")),
+    JSON.stringify({ offAt, onAt, startsAt }),
+  );
+  await click(12);
+  key("Space");
+  await sleep(300);
+  await clickLoopTime();
+  const playedTo = await pos();
+  const stillPlaying = await js("(async () => (await import('./src/context.js')).player.transport.playing)()");
+  await ensurePaused();
+  check(
+    "…and while playing, it plays on from there",
+    stillPlaying && playedTo >= startsAt && playedTo < startsAt + 1,
+    JSON.stringify({ playedTo, startsAt, stillPlaying }),
+  );
+  key("L"); // off again, for the ✕ below
+  await sleep(100);
   wc.sendInputEvent({ type: "mouseDown", x: clear.x, y: clear.y, button: "left", clickCount: 1 });
   wc.sendInputEvent({ type: "mouseUp", x: clear.x, y: clear.y, button: "left", clickCount: 1 });
   await sleep(150);

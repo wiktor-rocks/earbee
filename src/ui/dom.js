@@ -228,7 +228,9 @@ export function renderLoopInfo(region) {
   const start = formatTrackTime(region.start);
   const end = formatTrackTime(region.end);
   dom.loopInfo.textContent = `↻ ${start}–${end}`;
-  dom.loopInfo.title = `Loop ${start} – ${end}${region.enabled ? "" : " (off)"}`;
+  const name = `Loop ${start} – ${end}${region.enabled ? "" : " (off)"}`;
+  dom.loopInfo.title = `${name}: click to go to its start`;
+  dom.loopInfo.setAttribute("aria-label", name); // without the ↻
   dom.loopInfo.classList.toggle("disabled", !region.enabled);
 }
 

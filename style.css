@@ -3376,8 +3376,8 @@ button.step-size:hover {
   font-weight: 600;
 }
 
-/* Small readouts, flat, in the side panel's Points and Loop sections; the
-   start and stop points' are buttons. Cut off with an ellipsis if the
+/* Small readouts, flat, in the side panel's Points and Loop sections: a
+   click goes to the time they show. Cut off with an ellipsis if the
    panel is narrow (their tooltips have them in full). */
 .chip-button {
   display: block; /* not a button's inline-flex: an ellipsis needs a block */
@@ -3646,17 +3646,18 @@ button.mark-remove {
   margin-left: -9px;
 }
 
-/* Loop: its span across the section, in line with the title, and ✕ at
-   the end of its line (red under the pointer, like a mark's ×); with no
+/* Loop: its span, in line with the title (as wide as its text, so only
+   that lights up under the pointer), and ✕ at the end of its line (red under the pointer, like a mark's ×); with no
    loop, how to make one. */
 .loop-group .loop-info {
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  max-width: calc(100% - 40px); /* room for the ✕: in a narrow panel it's cut off, not wrapped */
   margin-left: -9px;
 }
 
 .loop-group .loop-clear {
   flex: none;
-  margin: -4px -6px -4px 0;
+  margin: -4px -6px -4px auto;
 }
 
 .loop-clear:hover {
@@ -4206,6 +4207,10 @@ body.panel-order-dragging * {
   align-content: start;
   justify-content: start;
   gap: 6px 4px;
+}
+
+:root[data-panel-axis="row"] .loop-group .loop-info {
+  max-width: none;
 }
 
 :root[data-panel-axis="row"] .loop-group .loop-clear {
