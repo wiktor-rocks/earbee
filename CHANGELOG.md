@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2027-01-02: Version 0.5.0
+
+- **What:** EarBee 0.5.0: the panel at the top or the bottom, undo and redo, your own keyboard shortcuts, Play from the loop's start, recent files in a panel of their own, What's new, Settings › About, the Mac's menu bar, safer projects, security fixes and Electron 44.13.4. The entries below, down to "Version 0.4.1", have the details.
+- **Why:** what users asked for since 0.4.0, and the fixes from the code review of 2026-12-30. Tabs, stems per region, a count-in and the rest of the first plan moved to 0.6.0 (the owner's call, 2027-01-01).
+- **How:** `npm version 0.5.0 --no-git-tag-version`; `testing` and `main` moved up; the tag `v0.5.0` builds the draft release.
+- **Where:** `package.json`, `package-lock.json`. `src/core/whats-new.js` was filled in before.
+- **Verified by:** the full test suite on `dev`, with the sound on the computer's own output (`PULSE_SINK`), before `testing` and `main` moved up. The draft's files are checked before publishing.
+
 ## 2027-01-02: The panel's scrollbar at the top or the bottom follows the theme
 
 - **What:** with the panel at the top or the bottom, its scrollbar is the app's own, as in the side panel: a slim rounded thumb in the theme's colours, with no track and no arrows. It was the browser's grey one.
