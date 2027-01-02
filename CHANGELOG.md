@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2027-01-02: The two-colour waveform's seam check passes without a graphics card
+
+- **What:** only a test changed. The end-to-end check that no strip shows where two canvases of the two-colour waveform meet failed on GitHub, at all four display scalings; now it passes there too.
+- **Why:** it failed the CI run of `main` for 0.5.0 (#341). The check is from 2026-12-30, and GitHub runs the end-to-end tests only on `main`, so this was its first run there.
+- **How:** it wanted one exact colour along the row. Without a graphics card, Chromium rounds the 4 to 9 pixels at the waveform's left edge 1 of 255 differently, which can't be seen and isn't at a seam. A colour within 1 of the main one now passes; a real seam is about 15 away.
+- **Where:** `tests/e2e/17-waveform.cjs` (`mainColour`, `apart`, `hasStrip`).
+- **Verified by:** `npm run check`; topic 17 with the graphics card and without it (`--disable-gpu`, which gave GitHub's failures exactly before the change): 33 pass in both. With the seams' fix taken out of a copy of the app, the four checks fail in both.
+
 ## 2027-01-02: Version 0.5.0
 
 - **What:** EarBee 0.5.0: the panel at the top or the bottom, undo and redo, your own keyboard shortcuts, Play from the loop's start, recent files in a panel of their own, What's new, Settings › About, the Mac's menu bar, safer projects, security fixes and Electron 44.13.4. The entries below, down to "Version 0.4.1", have the details.

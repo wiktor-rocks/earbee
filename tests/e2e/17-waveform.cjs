@@ -363,6 +363,15 @@ module.exports = async function (h) {
   // brighter strip, and ones that don't meet as a darker one: along a row
   // through the outline (above the loudness) there is one colour only.
   // Before the play head, and in the played part (all of it, at the end).
+  // Without a graphics card (GitHub's machines), Chromium rounds a few
+  // pixels at the waveform's left edge 1 of 255 differently. That can't be
+  // seen and isn't a seam, so a colour that close to the main one passes.
+  const mainColour = ({ colours }) => colours.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const apart = (one, other) => {
+    const levels = other.split(",");
+    return Math.max(...one.split(",").map((level, i) => Math.abs(Number(level) - Number(levels[i]))));
+  };
+  const hasStrip = (each) => each.colours.some(([colour]) => apart(colour, mainColour(each)) > 1);
   await js(`earbee.prefs.set("waveform", "style", "twoTone")`);
   for (const scaling of [1, 1.25, 1.5, 0.9]) {
     wc.setZoomFactor(scaling);
@@ -406,11 +415,11 @@ module.exports = async function (h) {
         }
       }
     }
-    const mainColour = (played) => seen.find((each) => each.played === played).colours[0][0];
+    const colourWhen = (played) => mainColour(seen.find((each) => each.played === played));
     check(
       `two-tone at ${scaling * 100} % scaling: no brighter or darker strip where two canvases meet, played or not`,
-      seen.every((each) => each.colours.length === 1 && each.seams > 0) && mainColour(true) !== mainColour(false),
-      JSON.stringify(seen.filter((each) => each.colours.length > 1 || !each.seams).slice(0, 3)),
+      seen.every((each) => !hasStrip(each) && each.seams > 0) && colourWhen(true) !== colourWhen(false),
+      JSON.stringify(seen.filter((each) => hasStrip(each) || !each.seams).slice(0, 3)),
     );
     await shot(`waveform-seams-twoTone-${scaling * 100}.png`);
   }
