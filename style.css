@@ -185,7 +185,8 @@ img {
    no track, brighter while pointed at or dragged. The thumb is inset by
    a transparent border, so it looks thinner than the 10px it can be
    grabbed by. A standard scrollbar-width or scrollbar-color on an element
-   turns these off for it in Chromium, so neither is used. */
+   turns these off for it in Chromium (a grey bar with arrows instead), so
+   neither is used, except scrollbar-width: none, to hide one. */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -197,6 +198,7 @@ img {
 }
 
 ::-webkit-scrollbar-thumb {
+  min-width: 32px;
   min-height: 32px;
   border: 3px solid transparent;
   border-radius: 999px;
@@ -4060,7 +4062,6 @@ body.panel-order-dragging * {
   overflow-x: auto;
   overflow-y: hidden;
   scroll-padding-inline: 14px; /* what's brought into view isn't flush with the edge */
-  scrollbar-width: thin;
 }
 
 :root[data-panel-axis="row"] .dock-group {

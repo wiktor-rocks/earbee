@@ -43,6 +43,14 @@ The architecture overview, the file map and a list of where to make common chang
 
 ---
 
+## 2027-01-02: The panel's scrollbar at the top or the bottom follows the theme
+
+- **What:** with the panel at the top or the bottom, its scrollbar is the app's own, as in the side panel: a slim rounded thumb in the theme's colours, with no track and no arrows. It was the browser's grey one.
+- **Why:** the owner's request: it should follow the theme and look simpler, like the rest of the app.
+- **How:** `scrollbar-width: thin` on the bar's row turned the app's scrollbar styles off for it (Chromium ignores `::-webkit-scrollbar` on an element that has it), so it's gone. The thumb also has a smallest width now, as it had a smallest height. The bar is as tall as before.
+- **Where:** `style.css` ("Scrollbars", "The panel as a bar").
+- **Verified by:** `npm run check`; screenshots of the panel on the right, at the bottom and at the top, in EarBee and EarBee Light.
+
 ## 2027-01-01: What's New: a line about safer projects
 
 - **What:** the welcome screen's What's New card starts with "Projects are safer: saving never loses the stems or the song inside."
